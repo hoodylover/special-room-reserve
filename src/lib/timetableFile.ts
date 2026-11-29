@@ -1,6 +1,6 @@
 import "server-only";
 import ExcelJS from "exceljs";
-import { isRoomLesson } from "./store/types";
+import { AFTER_SCHOOL, afterSchoolInstructor, afterSchoolTarget, isAfterSchool, isRoomLesson } from "./store/types";
 import { isValidTime, overlaps } from "./time";
 import type { Period, Room, Schedule, ScheduleInput, SchoolClass, Teacher } from "./types";
 
@@ -266,12 +266,14 @@ export function planImport(
     // 이미 있는 특별실 이름이면 '교실'이 들어가도 특별실로 본다
     const isRoom = roomNames.has(place) || newRooms.has(place) || !isClassroomPlace(place);
     const cls = normalizeClassName(r.who) ?? (classNames.has(r.who) ? r.who : null);
-    const target = cls ? "" : r.who.slice(0, 30);
+    // 방과후: 교사 칸은 외부 강사일 수 있어 교사로 등록하지 않고 대상에 같이 적는다
+    const after = !cls && r.who.replace(/\s/g, "").startsWith(AFTER_SCHOOL);
+    const target = cls ? "" : after ? afterSchoolTarget(r.teacher) : r.who.slice(0, 30);
     if (!cls && !target) {
       problems.push(`${where}: 반·대상 칸이 비어 있어요.`);
       continue;
     }
-    const teacher = r.teacher.slice(0, 40) || null;
+    const teacher = after ? null : r.teacher.slice(0, 40) || null;
     if (isRoom && !roomNames.has(place)) newRooms.add(place);
     if (cls && !classNames.has(cls)) newClasses.add(cls);
     if (teacher && !teacherNames.has(teacher)) newTeachers.add(teacher);
@@ -297,12 +299,13 @@ export function planImport(
     ? []
     : existing.schedules.filter(isRoomLesson).map((s) => ({ ...s, roomName: roomById.get(s.roomId!) ?? "" }));
   for (const row of rows) {
-    if (row.roomName && row.className) {
+    const occupies = (x: { className: string | null; target: string }) => Boolean(x.className) || x.target.startsWith(AFTER_SCHOOL);
+    if (row.roomName && occupies(row)) {
       const clash =
         kept.find(
           (k) =>
             k.roomName === row.roomName &&
-            k.className &&
+            occupies(k) &&
             k.weekday === row.weekday &&
             overlaps(k.startTime, k.endTime, row.startTime, row.endTime),
         ) ??
@@ -311,7 +314,7 @@ export function planImport(
         );
       if (clash) {
         problems.push(
-          `${row.line}번째 줄: ${DAY_LABEL[row.weekday]} ${row.periodLabel} ${row.roomName}에 이미 다른 반이 있어 뺐어요.`,
+          `${row.line}번째 줄: ${DAY_LABEL[row.weekday]} ${row.periodLabel} ${row.roomName}에 이미 다른 수업이 있어 뺐어요.`,
         );
         continue;
       }
@@ -369,6 +372,7 @@ export const EXAMPLE_ROWS: SheetRow[] = [
   { day: "월", period: "3", place: "강당", who: "6-1", teacher: "이철수", note: "체육" },
   { day: "월", period: "4", place: "도서관", who: "2-2", teacher: "", note: "도서관 수업" },
   { day: "월", period: "1", place: "컴퓨터실", who: "3·4학년", teacher: "", note: "우선 배정" },
+  { day: "화", period: "15:00~16:20", place: "컴퓨터실", who: "방과후", teacher: "코딩 강사", note: "로봇 코딩" },
 ];
 
 /** 시간표 → 파일에 쓸 줄 */
@@ -388,8 +392,8 @@ export function scheduleToSheetRows(
         day: DAY_LABEL[s.weekday] ?? String(s.weekday),
         period: p ? String(p.no) : `${s.startTime}~${s.endTime}`,
         place: s.roomId ? name(rooms, s.roomId) : s.place || "교실",
-        who: s.classId ? name(classes, s.classId) : s.target,
-        teacher: name(teachers, s.teacherId),
+        who: s.classId ? name(classes, s.classId) : isAfterSchool(s) ? AFTER_SCHOOL : s.target,
+        teacher: isAfterSchool(s) ? afterSchoolInstructor(s.target) : name(teachers, s.teacherId),
         note: s.note,
       };
     });
@@ -437,6 +441,7 @@ export async function buildWorkbook(rooms: string[], rows: SheetRow[], withGuide
       "2. 요일: 월~금 / 교시: 1, 2 … 또는 09:00~09:40",
       "3. 장소: 특별실 이름(과학실, 강당A, 운동장 …). 교실에서 하는 전담 수업은 '교실'이라고 적어요.",
       "4. 반·대상: 4-1처럼 학년-반. 반이 아니라 '3·4학년', '중등'처럼 적으면 우선 배정 안내로 들어가요.",
+      "   방과후 수업은 반·대상에 '방과후', 교시에 '15:00~16:20'처럼 시각, 교사에 강사 이름(선택), 과목에 프로그램 이름을 적어요. 특별실이면 매주 그 시간이 예약돼요.",
       "5. 교사: 전담 선생님 이름. 비우면 담임 수업으로 봐요. 처음 보는 이름은 교사로 새로 등록돼요.",
       "6. '특별실' 시트에는 시간표에 없어도 만들어 둘 특별실 이름을 적어요. (선택)",
       "7. 다 적었으면 사이트 관리 → 시간표 파일로 올리기에서 이 파일을 올려요.",

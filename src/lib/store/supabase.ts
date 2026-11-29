@@ -56,6 +56,12 @@ type ReservationRow = {
   updated_at: string;
 };
 
+/** 겹침 후보 중 특별실을 실제로 차지하는 칸 (반 수업, 방과후) */
+const roomLessons = (rows: unknown) =>
+  ((rows ?? []) as { class_id: number | null; room_id: number | null; target: string | null }[]).filter((r) =>
+    isRoomLesson({ classId: r.class_id, roomId: r.room_id, target: r.target ?? "" }),
+  );
+
 const toRoom = (r: RoomRow): Room => ({
   id: r.id,
   name: r.name,
@@ -293,15 +299,13 @@ export function createSupabaseStore(url: string, key: string): Store {
       if (isRoomLesson(input)) {
         const { data: clash, error: e1 } = await db
           .from("schedules")
-          .select("id")
+          .select("id, class_id, room_id, target")
           .eq("room_id", input.roomId!)
           .eq("weekday", input.weekday)
-          .not("class_id", "is", null)
           .lt("start_time", input.endTime)
-          .gt("end_time", input.startTime)
-          .limit(1);
+          .gt("end_time", input.startTime);
         if (e1) raise(e1);
-        if (clash && clash.length > 0) throw new ConflictError("같은 특별실·요일에 시간이 겹치는 시간표가 있어요.");
+        if (roomLessons(clash).length > 0) throw new ConflictError("같은 특별실·요일에 시간이 겹치는 시간표가 있어요.");
       }
       const { data, error } = await db.from("schedules").insert(scheduleRow(input)).select().single();
       if (error) raise(error);
@@ -317,16 +321,14 @@ export function createSupabaseStore(url: string, key: string): Store {
       if (isRoomLesson(input)) {
         const { data: clash, error: e1 } = await db
           .from("schedules")
-          .select("id")
+          .select("id, class_id, room_id, target")
           .eq("room_id", input.roomId!)
           .eq("weekday", input.weekday)
-          .not("class_id", "is", null)
           .neq("id", id)
           .lt("start_time", input.endTime)
-          .gt("end_time", input.startTime)
-          .limit(1);
+          .gt("end_time", input.startTime);
         if (e1) raise(e1);
-        if (clash && clash.length > 0) throw new ConflictError("같은 특별실·요일에 시간이 겹치는 다른 반 수업이 있어요.");
+        if (roomLessons(clash).length > 0) throw new ConflictError("같은 특별실·요일에 시간이 겹치는 다른 반 수업이 있어요.");
       }
       const { data, error } = await db.from("schedules").update(scheduleRow(input)).eq("id", id).select("id");
       if (error) raise(error);

@@ -19,6 +19,7 @@ export interface ImportState {
     lessons: number; // 특별실 수업 (예약 자동 생성)
     classroom: number; // 교실 수업
     notices: number; // 우선 배정 안내
+    afterSchool: number; // 방과후
     newRooms: string[];
     newClasses: string[];
     newTeachers: string[];
@@ -85,7 +86,8 @@ export async function importTimetable(_prev: ImportState, form: FormData): Promi
         count: plan.rows.length,
         lessons: plan.rows.filter((r) => r.roomName && r.className).length,
         classroom: plan.rows.filter((r) => !r.roomName).length,
-        notices: plan.rows.filter((r) => !r.className).length,
+        notices: plan.rows.filter((r) => !r.className && !r.target.startsWith("방과후")).length,
+        afterSchool: plan.rows.filter((r) => r.target.startsWith("방과후")).length,
         newRooms: plan.newRooms,
         newClasses: plan.newClasses,
         newTeachers: plan.newTeachers,

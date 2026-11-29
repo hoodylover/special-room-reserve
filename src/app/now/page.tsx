@@ -1,168 +1,507 @@
 import Link from "next/link";
 import { LiveRefresh } from "@/components/LiveRefresh";
 import { SetupNotice } from "@/components/SetupNotice";
+import { getSchoolSettings, pickPeriod, type PeriodState } from "@/lib/school";
 import { load } from "@/lib/store/load";
-import { nowTimeInSeoul, overlaps, todayInSeoul, weekdayOf } from "@/lib/time";
-import type { Period, Schedule } from "@/lib/types";
+import { afterSchoolInstructor, isAfterSchool } from "@/lib/store/types";
+import { nowTimeInSeoul, overlaps, todayInSeoul, toMinutes, weekdayOf } from "@/lib/time";
+import type { Period, Room, Schedule, SchoolClass, Teacher } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
 const DAY_LABEL = ["", "월", "화", "수", "목", "금", "토", "일"];
 
-/** 지금 시각이 어느 교시인지. 쉬는 시간이면 다음 교시, 끝났으면 null */
-function pickPeriod(periods: Period[], now: string): { period: Period | null; state: "in" | "break" | "before" | "after" } {
-  if (periods.length === 0) return { period: null, state: "after" };
-  const inside = periods.find((p) => p.startTime <= now && now < p.endTime);
-  if (inside) return { period: inside, state: "in" };
-  const next = periods.find((p) => now < p.startTime);
-  if (!next) return { period: null, state: "after" };
-  return { period: next, state: next.no === periods[0].no ? "before" : "break" };
+/* 과목마다 같은 색 (tailwind가 찾을 수 있게 전체 클래스 이름으로) */
+const SUBJECT_COLORS = [
+  "bg-sky-100 text-sky-900 ring-sky-300",
+  "bg-violet-100 text-violet-900 ring-violet-300",
+  "bg-emerald-100 text-emerald-900 ring-emerald-300",
+  "bg-amber-100 text-amber-900 ring-amber-300",
+  "bg-rose-100 text-rose-900 ring-rose-300",
+  "bg-teal-100 text-teal-900 ring-teal-300",
+  "bg-fuchsia-100 text-fuchsia-900 ring-fuchsia-300",
+  "bg-lime-100 text-lime-900 ring-lime-300",
+  "bg-indigo-100 text-indigo-900 ring-indigo-300",
+  "bg-cyan-100 text-cyan-900 ring-cyan-300",
+];
+const SUBJECT_BAR = [
+  "bg-sky-500",
+  "bg-violet-500",
+  "bg-emerald-500",
+  "bg-amber-500",
+  "bg-rose-500",
+  "bg-teal-500",
+  "bg-fuchsia-500",
+  "bg-lime-500",
+  "bg-indigo-500",
+  "bg-cyan-500",
+];
+function colorIndex(text: string): number {
+  let h = 0;
+  for (const ch of text) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return h % SUBJECT_COLORS.length;
 }
 
-export default async function NowPage({ searchParams }: { searchParams: Promise<{ day?: string; period?: string }> }) {
+/** 학년별 반 배지 색 (중학교 반은 남색) */
+function gradeBadge(className: string): string {
+  if (/^중|^m/i.test(className)) return "bg-indigo-700 text-white";
+  const g = Number(className.match(/^(\d+)/)?.[1] ?? 0);
+  return (
+    ["bg-slate-700", "bg-rose-600", "bg-orange-500", "bg-amber-500", "bg-emerald-600", "bg-sky-600", "bg-violet-600"][g] ??
+    "bg-slate-700"
+  ) + " text-white";
+}
+
+type Ctx = { rooms: Room[]; classes: SchoolClass[]; teachers: Teacher[] };
+const nameOf = (list: { id: number; name: string }[], id: number | null) => list.find((x) => x.id === id)?.name ?? "";
+const subjectOf = (s: Schedule) => s.note || (s.teacherId ? "전담" : "담임 수업");
+
+export default async function NowPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ day?: string; period?: string; view?: string }>;
+}) {
   const sp = await searchParams;
   const today = todayInSeoul();
   const now = nowTimeInSeoul();
   const todayWd = weekdayOf(today);
+  const isSchoolDay = todayWd <= 5;
 
   const loaded = await load((store) =>
-    Promise.all([store.listRooms(), store.listClasses(), store.listTeachers(), store.listPeriods(), store.listSchedules()]),
+    Promise.all([
+      store.listRooms(),
+      store.listClasses(),
+      store.listTeachers(),
+      store.listPeriods(),
+      store.listSchedules(),
+      getSchoolSettings(),
+    ]),
   );
   if (!loaded.ok) return <SetupNotice problem={loaded.problem} />;
-  const [rooms, classes, teachers, periods, schedules] = loaded.data;
+  const [rooms, classes, teachers, periods, schedules, school] = loaded.data;
+  const ctx: Ctx = { rooms, classes, teachers };
+  const both = school.mode === "both";
 
-  const auto = pickPeriod(periods, now);
-  const chosenDay = Number(sp.day) || (todayWd <= 5 ? todayWd : 1);
+  const elemNow = pickPeriod(periods, now);
+  const midNow = pickPeriod(school.middle, now);
+  const view = sp.view === "day" ? "day" : "now";
+  const chosenDay = Number(sp.day) || (isSchoolDay ? todayWd : 1);
+  const wantAfter = sp.period === "after";
   const chosenNo = Number(sp.period) || 0;
-  const isLive = !sp.day && !sp.period && todayWd <= 5 && auto.period !== null;
-  const period = periods.find((p) => p.no === chosenNo) ?? (todayWd <= 5 ? auto.period : null) ?? periods[0] ?? null;
+  const isLive = !sp.day && !sp.period && isSchoolDay;
 
-  const name = (list: { id: number; name: string }[], id: number | null) => list.find((x) => x.id === id)?.name ?? "";
+  const daySchedules = schedules.filter((s) => s.weekday === chosenDay);
+  const afterToday = daySchedules.filter(isAfterSchool).sort((a, b) => a.startTime.localeCompare(b.startTime));
+  // 지금 보는 교시 (방과후를 고르면 null)
+  const schoolOver = isLive && elemNow.state === "after";
+  const period: Period | null = wantAfter
+    ? null
+    : (periods.find((p) => p.no === chosenNo) ??
+      (isLive && !schoolOver ? elemNow.period : null) ??
+      (isLive && schoolOver && afterToday.length ? null : periods[0]) ??
+      null);
+  const showingAfter = period === null;
+
   const active = period
-    ? schedules.filter((s) => s.weekday === chosenDay && overlaps(s.startTime, s.endTime, period.startTime, period.endTime))
+    ? daySchedules.filter((s) => !isAfterSchool(s) && overlaps(s.startTime, s.endTime, period.startTime, period.endTime))
     : [];
   const lessons = active
     .filter((s) => s.classId)
-    .sort((a, b) => name(classes, a.classId).localeCompare(name(classes, b.classId), "ko", { numeric: true }));
+    .sort((a, b) => nameOf(classes, a.classId).localeCompare(nameOf(classes, b.classId), "ko", { numeric: true }));
   const notices = active.filter((s) => !s.classId);
-  const inRooms = lessons.filter((s) => s.roomId);
-  const inClass = lessons.filter((s) => !s.roomId);
+  // 방과후: 교시를 보고 있으면 그 시간과 겹치는 것, 방과후를 보고 있으면 그날 전부
+  const after = period ? afterToday.filter((s) => overlaps(s.startTime, s.endTime, period.startTime, period.endTime)) : afterToday;
 
-  let heading = "";
-  if (isLive && period) {
-    heading =
-      auto.state === "in"
-        ? `지금 ${period.label} (${period.startTime}–${period.endTime})`
-        : auto.state === "break"
-          ? `쉬는 시간 · 곧 ${period.label} (${period.startTime})`
-          : `수업 전 · 곧 ${period.label} (${period.startTime})`;
-  } else if (period) {
-    heading = `${DAY_LABEL[chosenDay]}요일 ${period.label} (${period.startTime}–${period.endTime})`;
-  }
-  const afterSchool = !sp.day && !sp.period && (todayWd > 5 || auto.state === "after");
-
-  const Card = ({ s }: { s: Schedule }) => {
-    const teacher = name(teachers, s.teacherId);
-    return (
-      <li className="rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-200">
-        <p className="text-lg font-extrabold">{name(classes, s.classId)}</p>
-        <p className="text-sm font-semibold text-slate-700">{[s.note, teacher ? `${teacher} 선생님` : "담임"].filter(Boolean).join(" · ")}</p>
-        <p className="text-xs text-slate-500">{s.roomId ? name(rooms, s.roomId) : s.place || "교실"}</p>
-      </li>
-    );
+  const qs = (o: { day?: number; period?: number | "after"; view?: string }) => {
+    const p = new URLSearchParams();
+    if (o.day) p.set("day", String(o.day));
+    if (o.period) p.set("period", String(o.period));
+    if (o.view === "day") p.set("view", "day");
+    const s = p.toString();
+    return s ? `/now?${s}` : "/now";
   };
+
+  const inRoom = lessons.filter((s) => s.roomId).length;
 
   return (
     <main className="space-y-4">
       <LiveRefresh date={today} seconds={60} />
-      <header>
-        <h1 className="text-2xl font-extrabold tracking-tight">지금 전담 수업</h1>
-        <p className="mt-1 text-sm text-slate-500">기초 시간표 기준이라 실제와 조금 다를 수 있어요. 목록에 없는 반은 담임 수업이에요.</p>
+      <header className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight">지금 전담 수업</h1>
+          <p className="mt-0.5 text-sm text-slate-500">기초 시간표 기준이에요. 목록에 없는 반은 담임 수업이에요.</p>
+        </div>
+        <nav className="grid grid-cols-2 gap-1 rounded-xl bg-slate-200/70 p-1 text-sm font-bold" aria-label="보기 방식">
+          <Link
+            href={qs({ day: sp.day ? chosenDay : undefined, period: sp.period ? (wantAfter ? "after" : chosenNo) : undefined })}
+            className={`rounded-lg px-3 py-1.5 text-center ${view === "now" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600"}`}
+          >
+            교시별 카드
+          </Link>
+          <Link
+            href={qs({ day: sp.day ? chosenDay : undefined, view: "day" })}
+            className={`rounded-lg px-3 py-1.5 text-center ${view === "day" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600"}`}
+          >
+            하루 한눈에
+          </Link>
+        </nav>
       </header>
 
-      {afterSchool && (
-        <p className="rounded-xl bg-slate-800 px-4 py-3 text-sm font-medium text-white">
-          {todayWd > 5 ? "오늘은 수업이 없는 날이에요." : "오늘 수업이 끝났어요."} 아래에서 요일과 교시를 골라 볼 수 있어요.
+      {/* 지금 몇 교시인지 크게 */}
+      {isSchoolDay ? (
+        <section className={`grid gap-2 ${both ? "sm:grid-cols-2" : ""}`} aria-label="지금 교시">
+          <NowBanner label={both ? "초등" : null} st={elemNow} now={now} tone="elem" afterNow={schoolOver ? afterToday.filter((s) => s.startTime <= now && now < s.endTime) : []} />
+          {both && <NowBanner label="중등" st={midNow} now={now} tone="mid" afterNow={[]} />}
+        </section>
+      ) : (
+        <p className="rounded-2xl bg-slate-800 px-4 py-3 text-sm font-medium text-white">
+          오늘은 수업이 없는 날이에요. 아래에서 요일과 교시를 골라 볼 수 있어요.
         </p>
       )}
 
       {/* 요일·교시 고르기 */}
       <div className="space-y-2 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-200">
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {[1, 2, 3, 4, 5].map((d) => (
             <Link
               key={d}
-              href={`/now?day=${d}${period ? `&period=${period.no}` : ""}`}
-              className={`btn-sm ${d === chosenDay ? "bg-sky-700 text-white" : "ring-1 ring-slate-200"}`}
+              href={qs({ day: d, period: view === "now" ? (showingAfter ? "after" : period?.no) : undefined, view })}
+              className={`btn-sm min-w-11 ${d === chosenDay ? "bg-slate-900 text-white" : "ring-1 ring-slate-200"}`}
             >
               {DAY_LABEL[d]}
-              {d === todayWd ? " (오늘)" : ""}
+              {d === todayWd && <span className="ml-1 size-1.5 rounded-full bg-emerald-400" aria-label="오늘" />}
             </Link>
           ))}
-          {!isLive && todayWd <= 5 && (
-            <Link href="/now" className="btn-sm ml-auto bg-emerald-600 text-white">
+          {!isLive && isSchoolDay && (
+            <Link href={view === "day" ? "/now?view=day" : "/now"} className="btn-sm ml-auto bg-emerald-600 text-white">
               지금으로
             </Link>
           )}
         </div>
-        <div className="flex flex-wrap gap-1.5">
-          {periods.map((p) => (
-            <Link
-              key={p.no}
-              href={`/now?day=${chosenDay}&period=${p.no}`}
-              className={`btn-sm ${p.no === period?.no ? "bg-violet-700 text-white" : "ring-1 ring-slate-200"}`}
-            >
-              {p.label}
-            </Link>
-          ))}
-        </div>
+        {view === "now" && (
+          <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+            {periods.map((p) => {
+              const on = p.no === period?.no;
+              const live = isLive && elemNow.state === "in" && elemNow.period?.no === p.no && chosenDay === todayWd;
+              return (
+                <Link
+                  key={p.no}
+                  href={qs({ day: chosenDay, period: p.no })}
+                  className={`flex min-w-16 shrink-0 flex-col items-center rounded-xl px-2.5 py-1.5 text-sm font-bold ring-1 ${
+                    on ? "bg-violet-700 text-white ring-violet-700" : "ring-slate-200 hover:bg-slate-50"
+                  }`}
+                >
+                  <span>
+                    {p.no}교시{live && <span className="ml-1 text-[10px] text-emerald-300">●</span>}
+                  </span>
+                  <span className={`text-[11px] font-medium tabular-nums ${on ? "text-violet-100" : "text-slate-400"}`}>{p.startTime}</span>
+                </Link>
+              );
+            })}
+            {afterToday.length > 0 && (
+              <Link
+                href={qs({ day: chosenDay, period: "after" })}
+                className={`flex min-w-16 shrink-0 flex-col items-center rounded-xl px-2.5 py-1.5 text-sm font-bold ring-1 ${
+                  showingAfter ? "bg-orange-500 text-white ring-orange-500" : "text-orange-700 ring-orange-200 hover:bg-orange-50"
+                }`}
+              >
+                <span>방과후</span>
+                <span className={`text-[11px] font-medium ${showingAfter ? "text-orange-100" : "text-orange-400"}`}>{afterToday.length}개</span>
+              </Link>
+            )}
+          </div>
+        )}
       </div>
-
-      {heading && <h2 className="text-xl font-bold">{heading}</h2>}
 
       {schedules.length === 0 ? (
         <p className="rounded-2xl bg-white p-6 text-center text-slate-500 ring-1 ring-slate-200">
           아직 기초 시간표가 없어요. 관리 → 시간표 파일로 세팅에서 올려 주세요.
         </p>
-      ) : lessons.length === 0 && notices.length === 0 ? (
-        <p className="rounded-2xl bg-white p-6 text-center text-slate-500 ring-1 ring-slate-200">이 시간에는 전담 수업이 없어요.</p>
+      ) : view === "day" ? (
+        <DayGrid
+          day={chosenDay}
+          periods={periods}
+          middle={both ? school.middle : []}
+          list={daySchedules}
+          after={afterToday}
+          ctx={ctx}
+          livePeriod={isLive && chosenDay === todayWd && elemNow.state === "in" ? elemNow.period?.no ?? null : null}
+        />
       ) : (
         <>
-          {inRooms.length > 0 && (
-            <section className="space-y-2">
-              <h3 className="text-sm font-bold text-slate-600">특별실에서 ({inRooms.length})</h3>
-              <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {inRooms.map((s) => (
-                  <Card key={s.id} s={s} />
-                ))}
-              </ul>
-            </section>
-          )}
-          {inClass.length > 0 && (
-            <section className="space-y-2">
-              <h3 className="text-sm font-bold text-slate-600">교실에서 ({inClass.length})</h3>
-              <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {inClass.map((s) => (
-                  <Card key={s.id} s={s} />
-                ))}
-              </ul>
-            </section>
-          )}
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-xl font-extrabold">
+              {showingAfter ? (
+                <>
+                  {DAY_LABEL[chosenDay]}요일 <span className="text-orange-600">방과후</span>
+                </>
+              ) : (
+                period && (
+                  <>
+                    {DAY_LABEL[chosenDay]}요일 <span className="text-violet-700">{period.label}</span>{" "}
+                    <span className="text-base font-semibold text-slate-500 tabular-nums">
+                      {period.startTime}–{period.endTime}
+                    </span>
+                  </>
+                )
+              )}
+            </h2>
+            {!showingAfter && lessons.length > 0 && (
+              <p className="flex gap-1.5 text-xs font-bold">
+                <span className="rounded-full bg-slate-900 px-2.5 py-1 text-white">전담 {lessons.length}반</span>
+                <span className="rounded-full bg-violet-100 px-2.5 py-1 text-violet-800">특별실 {inRoom}</span>
+                <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-emerald-800">교실 {lessons.length - inRoom}</span>
+              </p>
+            )}
+          </div>
+
           {notices.length > 0 && (
+            <ul className="flex flex-wrap gap-2 rounded-2xl bg-amber-50 p-3 text-sm ring-1 ring-amber-200">
+              <li className="font-bold text-amber-800">우선 배정</li>
+              {notices.map((s) => (
+                <li key={s.id} className="rounded-lg bg-white px-2 py-0.5 font-semibold text-amber-900 ring-1 ring-amber-200">
+                  {s.roomId ? nameOf(rooms, s.roomId) : s.place} → {s.target}
+                  {s.note && s.note !== "우선 배정" ? <span className="font-normal text-amber-700"> ({s.note})</span> : ""}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {!showingAfter && lessons.length === 0 && notices.length === 0 && after.length === 0 && (
+            <p className="rounded-2xl bg-white p-6 text-center text-slate-500 ring-1 ring-slate-200">이 시간에는 전담 수업이 없어요.</p>
+          )}
+
+          {lessons.length > 0 && (
+            <ul className="grid grid-cols-1 gap-2.5 min-[420px]:grid-cols-2 md:grid-cols-3">
+              {lessons.map((s) => (
+                <LessonCard key={s.id} s={s} ctx={ctx} />
+              ))}
+            </ul>
+          )}
+
+          {after.length > 0 && (
             <section className="space-y-2">
-              <h3 className="text-sm font-bold text-slate-600">우선 배정</h3>
-              <ul className="space-y-1 rounded-2xl bg-white p-3 text-sm shadow-sm ring-1 ring-slate-200">
-                {notices.map((s) => (
-                  <li key={s.id}>
-                    <b>{s.roomId ? name(rooms, s.roomId) : s.place}</b> · {s.target}
-                    {s.note && s.note !== "우선 배정" ? ` (${s.note})` : ""}
-                  </li>
+              <h3 className="text-sm font-bold text-orange-700">방과후 ({after.length})</h3>
+              <ul className="grid grid-cols-1 gap-2.5 min-[420px]:grid-cols-2 md:grid-cols-3">
+                {after.map((s) => (
+                  <AfterCard key={s.id} s={s} ctx={ctx} live={isLive && chosenDay === todayWd && s.startTime <= now && now < s.endTime} />
                 ))}
               </ul>
             </section>
+          )}
+          {showingAfter && after.length === 0 && (
+            <p className="rounded-2xl bg-white p-6 text-center text-slate-500 ring-1 ring-slate-200">이 요일에는 방과후 수업이 없어요.</p>
           )}
         </>
       )}
     </main>
+  );
+}
+
+/** 지금 교시를 큰 글씨로. 수업 중이면 남은 시간 막대 */
+function NowBanner({
+  label,
+  st,
+  now,
+  tone,
+  afterNow,
+}: {
+  label: string | null;
+  st: PeriodState;
+  now: string;
+  tone: "elem" | "mid";
+  afterNow: Schedule[];
+}) {
+  const bg = tone === "elem" ? "bg-gradient-to-br from-violet-700 to-indigo-800" : "bg-gradient-to-br from-slate-700 to-slate-900";
+  const p = st.period;
+  let big = "";
+  let sub = "";
+  let pct = 0;
+  if (st.state === "in" && p) {
+    big = p.label;
+    sub = `수업 중 · ${st.left}분 남음`;
+    const len = toMinutes(p.endTime) - toMinutes(p.startTime);
+    pct = Math.round(((len - st.left) / len) * 100);
+  } else if ((st.state === "break" || st.state === "before") && p) {
+    big = st.state === "break" ? "쉬는 시간" : "수업 전";
+    sub = `${st.left}분 뒤 ${p.label} 시작`;
+  } else {
+    big = afterNow.length ? "방과후" : "수업 끝";
+    sub = afterNow.length ? `지금 방과후 ${afterNow.length}개` : "오늘 정규 수업이 끝났어요";
+  }
+  return (
+    <div className={`rounded-2xl px-4 py-3 text-white shadow-sm ${bg}`}>
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="text-xs font-bold tracking-wide text-white/70">
+          {label ? `${label} · ` : ""}지금 {now}
+        </p>
+        {p && (
+          <p className="text-sm font-semibold tabular-nums text-white/80">
+            {p.startTime}–{p.endTime}
+          </p>
+        )}
+      </div>
+      <p className="mt-0.5 text-3xl font-black tracking-tight">{big}</p>
+      <p className="text-sm font-semibold text-white/85">{sub}</p>
+      {st.state === "in" && (
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/20" aria-hidden>
+          <div className="h-full rounded-full bg-emerald-300" style={{ width: `${pct}%` }} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LessonCard({ s, ctx }: { s: Schedule; ctx: Ctx }) {
+  const cls = nameOf(ctx.classes, s.classId);
+  const teacher = nameOf(ctx.teachers, s.teacherId);
+  const subject = subjectOf(s);
+  const ci = colorIndex(subject);
+  const room = s.roomId ? nameOf(ctx.rooms, s.roomId) : s.place || "교실";
+  return (
+    <li className="relative overflow-hidden rounded-2xl bg-white p-3 pl-4 shadow-sm ring-1 ring-slate-200">
+      <span className={`absolute inset-y-0 left-0 w-1.5 ${SUBJECT_BAR[ci]}`} aria-hidden />
+      <div className="flex items-start justify-between gap-2">
+        <span className={`rounded-lg px-2.5 py-1 text-xl font-black leading-none ${gradeBadge(cls)}`}>{cls}</span>
+        <span
+          className={`max-w-[55%] truncate rounded-full px-2.5 py-1 text-sm font-bold ${
+            s.roomId ? "bg-violet-600 text-white" : "bg-emerald-100 text-emerald-800"
+          }`}
+          title={room}
+        >
+          {s.roomId ? "📍 " : "🏫 "}
+          {room}
+        </span>
+      </div>
+      <p className={`mt-2 inline-block rounded-lg px-2 py-0.5 text-lg font-extrabold ring-1 ring-inset ${SUBJECT_COLORS[ci]}`}>{subject}</p>
+      <p className="mt-1 truncate text-sm font-medium text-slate-600">{teacher ? `${teacher} 선생님` : "담임 선생님"}</p>
+    </li>
+  );
+}
+
+function AfterCard({ s, ctx, live }: { s: Schedule; ctx: Ctx; live: boolean }) {
+  const room = s.roomId ? nameOf(ctx.rooms, s.roomId) : s.place || "교실";
+  const who = afterSchoolInstructor(s.target);
+  return (
+    <li className="rounded-2xl bg-orange-50 p-3 shadow-sm ring-1 ring-orange-200">
+      <div className="flex items-start justify-between gap-2">
+        <span className="rounded-lg bg-orange-500 px-2 py-1 text-xs font-black text-white">방과후{live ? " · 지금" : ""}</span>
+        <span className="truncate rounded-full bg-white px-2.5 py-1 text-sm font-bold text-orange-800 ring-1 ring-orange-200">📍 {room}</span>
+      </div>
+      <p className="mt-2 text-lg font-extrabold text-orange-950">{s.note || "방과후 수업"}</p>
+      <p className="text-sm font-semibold tabular-nums text-orange-800">
+        {s.startTime}–{s.endTime}
+        {who ? <span className="font-medium text-orange-700"> · {who}</span> : null}
+      </p>
+    </li>
+  );
+}
+
+/** 하루 한눈에: 줄 = 교시, 칸 = 장소 (그날 쓰는 특별실 + 교실) */
+function DayGrid({
+  day,
+  periods,
+  middle,
+  list,
+  after,
+  ctx,
+  livePeriod,
+}: {
+  day: number;
+  periods: Period[];
+  middle: Period[];
+  list: Schedule[];
+  after: Schedule[];
+  ctx: Ctx;
+  livePeriod: number | null;
+}) {
+  const regular = list.filter((s) => !isAfterSchool(s));
+  const usedRooms = ctx.rooms.filter((r) => regular.some((s) => s.roomId === r.id));
+  const hasClassroom = regular.some((s) => s.classId && !s.roomId);
+  const cols: { key: string; label: string; match: (s: Schedule) => boolean }[] = [
+    ...usedRooms.map((r) => ({ key: `r${r.id}`, label: r.name, match: (s: Schedule) => s.roomId === r.id })),
+    ...(hasClassroom ? [{ key: "class", label: "교실", match: (s: Schedule) => !s.roomId && s.classId !== null }] : []),
+  ];
+  if (cols.length === 0 && after.length === 0)
+    return <p className="rounded-2xl bg-white p-6 text-center text-slate-500 ring-1 ring-slate-200">{DAY_LABEL[day]}요일에는 전담 수업이 없어요.</p>;
+
+  return (
+    <div className="space-y-3">
+      <div className="overflow-x-auto rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
+        <table className="w-full border-collapse text-sm" style={{ minWidth: `${6 + cols.length * 7.5}rem` }}>
+          <thead>
+            <tr className="bg-slate-50 text-xs text-slate-600">
+              <th className="sticky left-0 z-10 w-24 bg-slate-50 px-2 py-2 text-left">{DAY_LABEL[day]}요일</th>
+              {cols.map((c) => (
+                <th key={c.key} className="px-1.5 py-2 font-bold">
+                  {c.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {periods.map((p) => {
+              const live = p.no === livePeriod;
+              const mid = middle.find((m) => m.no === p.no);
+              return (
+                <tr key={p.no} className={`border-t border-slate-100 ${live ? "bg-violet-50" : ""}`}>
+                  <th className={`sticky left-0 z-10 px-2 py-1.5 text-left align-top ${live ? "bg-violet-100" : "bg-white"}`}>
+                    <Link href={`/now?day=${day}&period=${p.no}`} className="block hover:underline">
+                      <span className="flex items-center gap-1 font-extrabold">
+                        {p.label}
+                        {live && <span className="rounded bg-violet-700 px-1 text-[10px] text-white">지금</span>}
+                      </span>
+                      <span className="block text-[11px] font-medium tabular-nums text-slate-500">
+                        {p.startTime}–{p.endTime}
+                      </span>
+                      {mid && (
+                        <span className="block text-[10px] font-medium tabular-nums text-indigo-500">
+                          중 {mid.startTime}–{mid.endTime}
+                        </span>
+                      )}
+                    </Link>
+                  </th>
+                  {cols.map((c) => {
+                    const cell = regular
+                      .filter((s) => c.match(s) && overlaps(s.startTime, s.endTime, p.startTime, p.endTime))
+                      .sort((a, b) => nameOf(ctx.classes, a.classId).localeCompare(nameOf(ctx.classes, b.classId), "ko", { numeric: true }));
+                    return (
+                      <td key={c.key} className="p-1 align-top">
+                        {cell.map((s) => {
+                          if (!s.classId)
+                            return (
+                              <p key={s.id} className="mb-1 truncate rounded-md bg-amber-50 px-1.5 py-1 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200">
+                                우선 {s.target}
+                              </p>
+                            );
+                          const subject = subjectOf(s);
+                          return (
+                            <p key={s.id} className={`mb-1 rounded-md px-1.5 py-1 ring-1 ring-inset ${SUBJECT_COLORS[colorIndex(subject)]}`}>
+                              <b className="block text-[13px] leading-tight">{nameOf(ctx.classes, s.classId)}</b>
+                              <span className="block truncate text-[11px] font-semibold leading-tight">{subject}</span>
+                            </p>
+                          );
+                        })}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {after.length > 0 && (
+        <section className="space-y-2">
+          <h3 className="text-sm font-bold text-orange-700">방과후 ({after.length})</h3>
+          <ul className="grid grid-cols-1 gap-2.5 min-[420px]:grid-cols-2 md:grid-cols-3">
+            {after.map((s) => (
+              <AfterCard key={s.id} s={s} ctx={ctx} live={false} />
+            ))}
+          </ul>
+        </section>
+      )}
+      <p className="text-xs text-slate-500">교시를 누르면 그 교시 카드로 크게 볼 수 있어요. 같은 과목은 같은 색이에요.</p>
+    </div>
   );
 }
