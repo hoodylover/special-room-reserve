@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { SetupNotice } from "@/components/SetupNotice";
 import { currentActor } from "@/lib/auth";
 import { load } from "@/lib/store/load";
+import { AiPrompt } from "./AiPrompt";
 import { ImportForm } from "./ImportForm";
 
 export const dynamic = "force-dynamic";
@@ -10,11 +11,29 @@ export const dynamic = "force-dynamic";
 export default async function ImportPage() {
   const loaded = await load(async (store) => {
     if (!(await currentActor()).isAdmin) return null;
-    return (await store.listSchedules()).length;
+    const [schedules, rooms, periods] = await Promise.all([store.listSchedules(), store.listRooms(), store.listPeriods()]);
+    return { count: schedules.length, rooms: rooms.map((r) => r.name), periods };
   });
   if (!loaded.ok) return <SetupNotice problem={loaded.problem} />;
   if (loaded.data === null) redirect("/admin");
-  const count = loaded.data;
+  const { count, rooms, periods } = loaded.data;
+  const prompt = [
+    "첨부한 시간표 캡처 화면을 보고, 첨부한 CSV 양식과 똑같은 형식으로 채워 줘.",
+    "",
+    "규칙",
+    "- 열은 정확히 이 순서: 요일,교시,장소,반·대상,교사,과목·메모 (첫 줄은 이 제목 그대로)",
+    "- 한 줄 = 한 수업 칸. 요일과 교시가 여러 개면 줄을 나눠서 적어.",
+    "- 요일: 월, 화, 수, 목, 금 중 하나",
+    `- 교시: 숫자만 (${periods.map((p) => `${p.no}=${p.startTime}~${p.endTime}`).join(", ") || "1, 2, 3 …"}). 교시가 아니면 09:00~09:40처럼 시각으로`,
+    `- 장소: 이미 있는 특별실은 이름을 이대로 써: ${rooms.join(", ") || "(과학실, 강당 등)"}. 목록에 없는 특별실은 캡처의 이름 그대로. 교실에서 하는 수업은 '교실'`,
+    "- 반·대상: 4-1처럼 학년-반. 반이 아니라 학년·학교급 배정이면 '3·4학년', '중등'처럼",
+    "- 교사: 전담 선생님 이름. 담임 수업이면 비워 둬",
+    "- 과목·메모: 과목 이름 (모르면 비워 둬)",
+    "- 빈 칸(수업 없음)은 줄을 만들지 마.",
+    "- 캡처에서 잘 안 보이거나 애매한 칸은 지어내지 말고, 표 아래에 따로 목록으로 알려 줘.",
+    "",
+    "결과는 CSV 파일로 내려받을 수 있게 주고, 안 되면 CSV 내용만 코드 블록에 그대로 보여 줘.",
+  ].join("\n");
 
   return (
     <main className="space-y-4">
@@ -50,6 +69,8 @@ export default async function ImportPage() {
           <li>구글 시트: 파일 → 가져오기로 열고, 다 고치면 파일 → 다운로드 → Microsoft Excel(.xlsx)로 받아 올려요.</li>
         </ul>
       </section>
+
+      <AiPrompt prompt={prompt} />
 
       <ImportForm hasSchedules={count > 0} />
     </main>

@@ -147,10 +147,18 @@ export function ImportForm({ hasSchedules }: { hasSchedules: boolean }) {
       <input
         type="file"
         name="file"
-        required
         accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
         className="block w-full rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-sm"
       />
+      <details className="text-sm">
+        <summary className="cursor-pointer font-semibold text-slate-600">파일 대신 CSV 내용 붙여넣기 (AI가 글로 보여 준 경우)</summary>
+        <textarea
+          name="csvText"
+          rows={6}
+          placeholder={"요일,교시,장소,반·대상,교사,과목·메모\n월,1,과학실,4-1,과학 전담,과학"}
+          className="field mt-2 font-mono text-xs"
+        />
+      </details>
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" name="replace" defaultChecked className="mt-1" />
         <span>
