@@ -39,16 +39,23 @@ export interface Period {
   endTime: string;
 }
 
-/** 반별 고정 시간표 (매주 반복) */
+/**
+ * 기초 시간표 한 칸 (매주 반복).
+ * - 반 + 특별실: 그 날짜에 예약이 자동으로 생겨요.
+ * - 반 + 교실(특별실 없음): 예약은 없고 "지금 전담 수업"에만 보여요.
+ * - 반 없이 대상만 (예: 3·4학년, 중등): 우선 배정 안내. 예약은 만들지 않아요.
+ */
 export interface Schedule {
   id: number;
-  classId: number;
-  roomId: number;
+  classId: number | null;
+  roomId: number | null; // 비어 있으면 특별실이 아닌 곳 (교실 등)
   teacherId: number | null; // 비어 있으면 담임
   weekday: number; // 1=월 … 5=금
   startTime: string;
   endTime: string;
   note: string; // 과목·활동
+  target: string; // 반이 없을 때 대상 (예: 3·4학년, 중등)
+  place: string; // 특별실이 아닐 때 장소 (예: 교실)
 }
 
 export type ScheduleInput = Omit<Schedule, "id">;

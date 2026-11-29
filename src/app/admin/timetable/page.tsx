@@ -5,6 +5,7 @@ import { SetupNotice } from "@/components/SetupNotice";
 import { currentActor } from "@/lib/auth";
 import { load } from "@/lib/store/load";
 import { overlaps } from "@/lib/time";
+import type { Schedule } from "@/lib/types";
 import { addSchedule, deleteSchedule } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -12,10 +13,12 @@ export const dynamic = "force-dynamic";
 const DAYS = [1, 2, 3, 4, 5];
 const DAY_LABEL = ["", "월", "화", "수", "목", "금"];
 
+type View = { kind: "room"; id: number } | { kind: "classroom" } | { kind: "class"; id: number } | { kind: "teacher"; id: number };
+
 export default async function TimetablePage({
   searchParams,
 }: {
-  searchParams: Promise<{ room?: string; class?: string; day?: string; period?: string; notice?: string }>;
+  searchParams: Promise<{ room?: string; class?: string; teacher?: string; day?: string; period?: string; notice?: string }>;
 }) {
   const sp = await searchParams;
   const loaded = await load(async (store) => {
@@ -27,53 +30,98 @@ export default async function TimetablePage({
   if (!loaded.data) redirect("/admin");
   const [rooms, classes, teachers, periods, schedules] = loaded.data;
 
-  const view: "room" | "class" = sp.class ? "class" : "room";
-  const roomId = Number(sp.room) || rooms[0]?.id || 0;
-  const classId = Number(sp.class) || 0;
-  const shown = schedules.filter((s) => (view === "room" ? s.roomId === roomId : s.classId === classId));
+  const view: View = sp.class
+    ? { kind: "class", id: Number(sp.class) }
+    : sp.teacher
+      ? { kind: "teacher", id: Number(sp.teacher) }
+      : sp.room === "0"
+        ? { kind: "classroom" }
+        : { kind: "room", id: Number(sp.room) || rooms[0]?.id || 0 };
+
+  const shown = schedules.filter((s) => {
+    if (view.kind === "room") return s.roomId === view.id;
+    if (view.kind === "classroom") return s.roomId === null;
+    if (view.kind === "class") return s.classId === view.id;
+    return s.teacherId === view.id;
+  });
   const name = (list: { id: number; name: string }[], id: number | null) => list.find((x) => x.id === id)?.name ?? "";
-  const selfPath = view === "room" ? `/admin/timetable?room=${roomId}` : `/admin/timetable?class=${classId}`;
+  const selfPath =
+    view.kind === "room"
+      ? `/admin/timetable?room=${view.id}`
+      : view.kind === "classroom"
+        ? `/admin/timetable?room=0`
+        : `/admin/timetable?${view.kind}=${view.id}`;
   const preDay = Number(sp.day) || 0;
   const prePeriod = Number(sp.period) || 0;
+  const teacherIds = new Set(schedules.map((s) => s.teacherId).filter(Boolean));
+  const specialists = teachers.filter((t) => teacherIds.has(t.id));
+  const hasClassroom = schedules.some((s) => s.roomId === null);
+
+  const who = (s: Schedule) => (s.classId ? name(classes, s.classId) : s.target);
+  const where = (s: Schedule) => (s.roomId ? name(rooms, s.roomId) : s.place || "교실");
+  const title = (s: Schedule) => {
+    if (view.kind === "room" || view.kind === "classroom") return who(s);
+    if (view.kind === "class") return where(s);
+    return `${who(s)} · ${where(s)}`;
+  };
+  const sub = (s: Schedule) =>
+    [view.kind === "classroom" && s.place && s.place !== "교실" ? s.place : "", s.note, view.kind !== "teacher" ? name(teachers, s.teacherId) : ""]
+      .filter(Boolean)
+      .join(" · ");
+
+  const chip = (active: boolean, color = "bg-sky-700") =>
+    `btn-sm ${active ? `${color} text-white` : "ring-1 ring-slate-200"}`;
 
   return (
     <main className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-extrabold tracking-tight">반별 시간표</h1>
-        <Link href="/admin" className="btn-sm text-slate-600 ring-1 ring-slate-200">
-          ← 관리로
-        </Link>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-2xl font-extrabold tracking-tight">기초 시간표</h1>
+        <div className="flex gap-2">
+          <Link href="/admin/import" className="btn-sm bg-sky-700 text-white">
+            파일로 세팅
+          </Link>
+          <Link href="/admin" className="btn-sm text-slate-600 ring-1 ring-slate-200">
+            ← 관리로
+          </Link>
+        </div>
       </div>
       <Notice text={sp.notice} />
 
-      {(classes.length === 0 || periods.length === 0) && (
-        <Notice text="먼저 관리 화면에서 반과 교시를 등록해 주세요." />
+      {(classes.length === 0 || periods.length === 0) && schedules.length === 0 && (
+        <Notice text="시간표 파일을 올리면 특별실·반·교사가 한 번에 만들어져요. 위의 '파일로 세팅'을 눌러 주세요." />
       )}
 
       {/* 보기 고르기 */}
       <div className="space-y-2 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-200">
-        <p className="text-xs font-semibold text-slate-500">특별실별로 보기</p>
+        <p className="text-xs font-semibold text-slate-500">장소별로 보기</p>
         <div className="flex flex-wrap gap-1.5">
           {rooms.map((r) => (
-            <Link
-              key={r.id}
-              href={`/admin/timetable?room=${r.id}`}
-              className={`btn-sm ${view === "room" && r.id === roomId ? "bg-sky-700 text-white" : "ring-1 ring-slate-200"}`}
-            >
+            <Link key={r.id} href={`/admin/timetable?room=${r.id}`} className={chip(view.kind === "room" && r.id === view.id)}>
               {r.name}
             </Link>
           ))}
+          <Link href="/admin/timetable?room=0" className={chip(view.kind === "classroom", "bg-emerald-700")}>
+            교실 {hasClassroom ? "" : "(없음)"}
+          </Link>
         </div>
+        {specialists.length > 0 && (
+          <>
+            <p className="pt-1 text-xs font-semibold text-slate-500">전담 교사별로 보기</p>
+            <div className="flex flex-wrap gap-1.5">
+              {specialists.map((t) => (
+                <Link key={t.id} href={`/admin/timetable?teacher=${t.id}`} className={chip(view.kind === "teacher" && t.id === view.id, "bg-amber-600")}>
+                  {t.name}
+                </Link>
+              ))}
+            </div>
+          </>
+        )}
         {classes.length > 0 && (
           <>
             <p className="pt-1 text-xs font-semibold text-slate-500">반별로 보기</p>
             <div className="flex flex-wrap gap-1.5">
               {classes.map((c) => (
-                <Link
-                  key={c.id}
-                  href={`/admin/timetable?class=${c.id}`}
-                  className={`btn-sm ${view === "class" && c.id === classId ? "bg-violet-700 text-white" : "ring-1 ring-slate-200"}`}
-                >
+                <Link key={c.id} href={`/admin/timetable?class=${c.id}`} className={chip(view.kind === "class" && c.id === view.id, "bg-violet-700")}>
                   {c.name}
                 </Link>
               ))}
@@ -81,6 +129,8 @@ export default async function TimetablePage({
           </>
         )}
       </div>
+
+      <p className="text-xs text-slate-500">칸을 누르면 고칠 수 있어요. 회색 칸은 &lsquo;우선 배정&rsquo; 안내라 예약이 생기지 않아요.</p>
 
       {/* 시간표 표 */}
       <div className="overflow-x-auto rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
@@ -109,33 +159,34 @@ export default async function TimetablePage({
                   const picked = preDay === d && prePeriod === p.no;
                   return (
                     <td key={d} className={`p-1 align-top ${picked ? "bg-sky-50" : ""}`}>
-                      {cell.length === 0 ? (
-                        <Link
-                          href={`${selfPath}&day=${d}&period=${p.no}#add`}
-                          className="flex h-12 items-center justify-center rounded-lg text-lg text-slate-300 hover:bg-sky-50 hover:text-sky-700"
-                          aria-label={`${DAY_LABEL[d]} ${p.label}에 배정`}
-                        >
-                          +
-                        </Link>
-                      ) : (
-                        cell.map((s) => (
-                          <div key={s.id} className="mb-1 rounded-lg bg-violet-50 px-2 py-1.5 ring-1 ring-violet-200">
-                            <p className="font-bold text-violet-900">
-                              {view === "room" ? name(classes, s.classId) : name(rooms, s.roomId)}
-                            </p>
-                            {(s.note || s.teacherId) && (
-                              <p className="truncate text-[11px] text-violet-700">
-                                {[s.note, name(teachers, s.teacherId)].filter(Boolean).join(" · ")}
-                              </p>
-                            )}
+                      {cell.map((s) => {
+                        const notice = !s.classId;
+                        return (
+                          <div
+                            key={s.id}
+                            className={`mb-1 rounded-lg px-2 py-1.5 ring-1 ${
+                              notice ? "bg-slate-50 ring-slate-200" : s.roomId ? "bg-violet-50 ring-violet-200" : "bg-emerald-50 ring-emerald-200"
+                            }`}
+                          >
+                            <Link href={`/admin/timetable/${s.id}?back=${encodeURIComponent(selfPath)}`} className="block hover:underline">
+                              <p className={`truncate font-bold ${notice ? "text-slate-600" : "text-violet-900"}`}>{title(s)}</p>
+                              {sub(s) && <p className="truncate text-[11px] text-slate-600">{sub(s)}</p>}
+                            </Link>
                             <form action={deleteSchedule}>
                               <input type="hidden" name="id" value={s.id} />
                               <input type="hidden" name="returnTo" value={selfPath} />
                               <button className="text-[11px] font-semibold text-rose-600 hover:underline">비우기</button>
                             </form>
                           </div>
-                        ))
-                      )}
+                        );
+                      })}
+                      <Link
+                        href={`${selfPath}&day=${d}&period=${p.no}#add`}
+                        className={`flex items-center justify-center rounded-lg text-slate-300 hover:bg-sky-50 hover:text-sky-700 ${cell.length ? "h-5 text-sm" : "h-12 text-lg"}`}
+                        aria-label={`${DAY_LABEL[d]} ${p.label}에 배정`}
+                      >
+                        +
+                      </Link>
                     </td>
                   );
                 })}
@@ -146,14 +197,14 @@ export default async function TimetablePage({
       </div>
 
       {/* 배정 폼 */}
-      <form id="add" action={addSchedule} className="scroll-mt-4 space-y-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+      <form key={selfPath} id="add" action={addSchedule} className="scroll-mt-4 space-y-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
         <h2 className="text-lg font-bold">시간표 배정</h2>
-        <input type="hidden" name="view" value={view} />
+        <input type="hidden" name="returnTo" value={selfPath} />
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="space-y-1 text-sm font-semibold">
             반
-            <select name="classId" defaultValue={view === "class" ? classId : ""} className="field" required>
-              <option value="">반 고르기</option>
+            <select name="classId" defaultValue={view.kind === "class" ? view.id : ""} className="field">
+              <option value="">반 없음 (아래 대상 적기)</option>
               {classes.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
@@ -162,12 +213,27 @@ export default async function TimetablePage({
             </select>
           </label>
           <label className="space-y-1 text-sm font-semibold">
-            특별실
-            <select name="roomId" defaultValue={view === "room" ? roomId : ""} className="field" required>
-              <option value="">특별실 고르기</option>
+            반이 아니면 대상
+            <input name="target" maxLength={30} placeholder="예: 3·4학년, 중등" className="field" />
+          </label>
+          <label className="space-y-1 text-sm font-semibold">
+            장소
+            <select name="roomId" defaultValue={view.kind === "room" ? view.id : ""} className="field">
+              <option value="">교실 (특별실 아님)</option>
               {rooms.map((r) => (
                 <option key={r.id} value={r.id}>
                   {r.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1 text-sm font-semibold">
+            맡는 교사 (비우면 담임)
+            <select name="teacherId" defaultValue={view.kind === "teacher" ? view.id : ""} className="field">
+              <option value="">담임</option>
+              {teachers.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
                 </option>
               ))}
             </select>
@@ -195,23 +261,10 @@ export default async function TimetablePage({
             ))}
           </div>
         </fieldset>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="space-y-1 text-sm font-semibold">
-            맡는 교사 (비우면 담임)
-            <select name="teacherId" defaultValue="" className="field">
-              <option value="">담임</option>
-              {teachers.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1 text-sm font-semibold">
-            과목·활동 (선택)
-            <input name="note" maxLength={40} placeholder="예: 과학 실험, 체육" className="field" />
-          </label>
-        </div>
+        <label className="block space-y-1 text-sm font-semibold">
+          과목·활동 (선택)
+          <input name="note" maxLength={40} placeholder="예: 과학, 체육, 영어" className="field" />
+        </label>
         <button className="btn-primary w-full">배정하기 (매주 반복)</button>
       </form>
     </main>

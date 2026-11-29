@@ -59,6 +59,14 @@ export default async function Home({
       <Notice text={sp.notice} />
       {actor.teacher && <MyAlerts />}
 
+      <Link
+        href="/now"
+        className="flex items-center justify-between rounded-2xl bg-violet-700 px-4 py-3 text-white shadow-sm hover:bg-violet-800"
+      >
+        <span className="font-bold">지금 어느 반이 전담 수업 중일까?</span>
+        <span className="text-sm">교실 수업까지 보기 →</span>
+      </Link>
+
       {rooms.length === 0 && (
         <p className="rounded-2xl bg-white p-6 text-center text-slate-500 ring-1 ring-slate-200">
           등록된 특별실이 없어요. <Link href="/admin" className="font-semibold text-sky-700 underline">관리</Link>에서 추가해 주세요.

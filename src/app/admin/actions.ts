@@ -221,17 +221,35 @@ export async function savePeriods(form: FormData) {
 
 // ───────────── 시간표 ─────────────
 
+/** 시간표 폼에서 공통 칸 읽기. 특별실 칸이 비면 교실(특별실 아님) */
+function scheduleFields(form: FormData) {
+  const roomRaw = String(form.get("roomId") ?? "");
+  const classRaw = String(form.get("classId") ?? "");
+  const teacherRaw = String(form.get("teacherId") ?? "");
+  const roomId = roomRaw ? Number(roomRaw) : null;
+  const classId = classRaw ? Number(classRaw) : null;
+  return {
+    roomId,
+    classId,
+    teacherId: teacherRaw ? Number(teacherRaw) : null,
+    note: String(form.get("note") ?? "").trim().slice(0, 40),
+    target: classId ? "" : String(form.get("target") ?? "").trim().slice(0, 30),
+    place: roomId ? "" : String(form.get("place") ?? "").trim().slice(0, 30) || "교실",
+  };
+}
+
+function safeReturn(raw: FormDataEntryValue | null, fallback: string) {
+  const ret = String(raw ?? "");
+  return ret.startsWith("/admin") ? ret : fallback;
+}
+
 export async function addSchedule(form: FormData) {
   await requireAdmin();
-  const roomId = Number(form.get("roomId"));
-  const view = String(form.get("view") ?? "");
-  const path = `/admin/timetable?${view === "class" ? `class=${form.get("classId")}` : `room=${roomId}`}`;
-  const classId = Number(form.get("classId"));
+  const f = scheduleFields(form);
+  const path = safeReturn(form.get("returnTo"), "/admin/timetable");
   const weekdays = form.getAll("weekday").map(Number).filter((n) => n >= 1 && n <= 5);
   const periodNos = form.getAll("period").map(Number);
-  const teacherRaw = String(form.get("teacherId") ?? "");
-  const note = String(form.get("note") ?? "").trim().slice(0, 40);
-  if (!roomId || !classId) back(path, "반과 특별실을 골라 주세요.");
+  if (!f.classId && !f.target) back(path, "반을 고르거나 대상(예: 3·4학년)을 적어 주세요.");
   if (weekdays.length === 0 || periodNos.length === 0) back(path, "요일과 교시를 하나 이상 골라 주세요.");
 
   const store = getStore();
@@ -243,15 +261,7 @@ export async function addSchedule(form: FormData) {
       const p = periods.find((x) => x.no === no);
       if (!p) continue;
       try {
-        await store.createSchedule({
-          classId,
-          roomId,
-          teacherId: teacherRaw ? Number(teacherRaw) : null,
-          weekday: wd,
-          startTime: p.startTime,
-          endTime: p.endTime,
-          note,
-        });
+        await store.createSchedule({ ...f, weekday: wd, startTime: p.startTime, endTime: p.endTime });
         added++;
       } catch (err) {
         if (err instanceof ConflictError) clashes.push(`${"월화수목금"[wd - 1]} ${no}교시`);
@@ -263,6 +273,38 @@ export async function addSchedule(form: FormData) {
   back(path, `시간표 ${added}칸을 배정했어요.` + (clashes.length ? ` 이미 찬 칸: ${clashes.join(", ")}` : ""));
 }
 
+/** 기초 시간표 한 칸 고치기. 오늘 이후 아직 안 쓴 예약은 새 내용으로 다시 만든다. */
+export async function updateSchedule(form: FormData) {
+  await requireAdmin();
+  const id = Number(form.get("id"));
+  const ret = safeReturn(form.get("returnTo"), "/admin/timetable");
+  const self = `/admin/timetable/${id}?back=${encodeURIComponent(ret)}`;
+  const f = scheduleFields(form);
+  const weekday = Number(form.get("weekday"));
+  let startTime = String(form.get("startTime") ?? "");
+  let endTime = String(form.get("endTime") ?? "");
+  const periodNo = Number(form.get("period"));
+  const store = getStore();
+  if (periodNo) {
+    const p = (await store.listPeriods()).find((x) => x.no === periodNo);
+    if (p) {
+      startTime = p.startTime;
+      endTime = p.endTime;
+    }
+  }
+  if (!f.classId && !f.target) back(self, "반을 고르거나 대상(예: 3·4학년)을 적어 주세요.");
+  if (!(weekday >= 1 && weekday <= 5)) back(self, "요일을 골라 주세요.");
+  if (!isValidTime(startTime) || !isValidTime(endTime) || startTime >= endTime) back(self, "시각을 확인해 주세요.");
+  try {
+    await store.updateSchedule(id, { ...f, weekday, startTime, endTime });
+    await store.deleteFutureScheduled(id, todayInSeoul());
+  } catch (err) {
+    back(self, errText(err));
+  }
+  forgetScheduled();
+  back(ret, "시간표 칸을 고쳤어요.");
+}
+
 export async function deleteSchedule(form: FormData) {
   await requireAdmin();
   const id = Number(form.get("id"));
@@ -270,6 +312,5 @@ export async function deleteSchedule(form: FormData) {
   await store.deleteFutureScheduled(id, todayInSeoul());
   await store.deleteSchedule(id);
   forgetScheduled();
-  const ret = String(form.get("returnTo") ?? "/admin/timetable");
-  back(ret.startsWith("/admin") ? ret : "/admin/timetable", "시간표 칸을 비웠어요.");
+  back(safeReturn(form.get("returnTo"), "/admin/timetable"), "시간표 칸을 비웠어요.");
 }
