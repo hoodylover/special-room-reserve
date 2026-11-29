@@ -52,6 +52,14 @@ export default async function ImportPage() {
       </section>
 
       <ImportForm hasSchedules={count > 0} />
+
+      <Link
+        href="/admin/import/capture"
+        className="block rounded-2xl bg-violet-700 p-4 text-white shadow-sm hover:bg-violet-800"
+      >
+        <b className="block text-lg">캡처로 넣기 (Claude) →</b>
+        <span className="text-sm">이지에듀 화면이나 전담 시간표 사진을 올리면 Claude가 읽고 넣을 줄을 골라 줘요.</span>
+      </Link>
     </main>
   );
 }
