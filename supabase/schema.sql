@@ -1,4 +1,5 @@
 -- 특별실 현황 앱 스키마 (Supabase SQL Editor에 그대로 붙여넣어 실행)
+-- 이 파일을 실행한 뒤 supabase/migrations/002_admin_timetable.sql도 이어서 실행하세요.
 -- 여러 번 실행해도 안전하도록 작성했어요.
 
 create extension if not exists btree_gist;

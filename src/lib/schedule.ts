@@ -1,0 +1,57 @@
+import "server-only";
+import { getStore } from "./store";
+import { todayInSeoul, weekdayOf } from "./time";
+import { ConflictError, DuplicateError } from "./types";
+
+const done = new Map<string, number>();
+const TTL_MS = 60_000;
+
+export function forgetScheduled() {
+  done.clear();
+}
+
+/**
+ * 반별 고정 시간표를 그 날짜의 예약으로 만든다 (매주 반복).
+ * 날짜를 처음 볼 때 만들고, 이미 있거나 시간이 겹치는 예약이 있으면 건너뛴다.
+ * 오늘 이전 날짜는 만들지 않는다.
+ */
+export async function ensureScheduled(date: string): Promise<void> {
+  if (date < todayInSeoul()) return;
+  const last = done.get(date);
+  if (last && Date.now() - last < TTL_MS) return;
+
+  const store = getStore();
+  const wd = weekdayOf(date);
+  const schedules = (await store.listSchedules()).filter((s) => s.weekday === wd);
+  if (schedules.length > 0) {
+    const [existing, classes, teachers] = await Promise.all([
+      store.listReservations(date),
+      store.listClasses(),
+      store.listTeachers(),
+    ]);
+    const have = new Set(existing.map((r) => r.scheduleId).filter(Boolean));
+    for (const s of schedules) {
+      if (have.has(s.id)) continue;
+      const cls = classes.find((c) => c.id === s.classId);
+      const teacherId = s.teacherId ?? cls?.teacherId ?? null;
+      const teacher = teachers.find((t) => t.id === teacherId);
+      try {
+        await store.createReservation({
+          roomId: s.roomId,
+          useDate: date,
+          startTime: s.startTime,
+          endTime: s.endTime,
+          purpose: s.note || "정규 시간표",
+          roleLabel: [cls?.name, teacher?.name].filter(Boolean).join(" ") || "시간표",
+          teacherId,
+          classId: s.classId,
+          scheduleId: s.id,
+          source: "timetable",
+        });
+      } catch (err) {
+        if (!(err instanceof ConflictError || err instanceof DuplicateError)) throw err;
+      }
+    }
+  }
+  done.set(date, Date.now());
+}

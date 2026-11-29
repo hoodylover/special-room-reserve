@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { TopBar } from "@/components/TopBar";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -16,7 +17,10 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="ko">
       <body className="min-h-dvh bg-slate-50 text-slate-900 antialiased">
-        <div className="mx-auto max-w-3xl px-4 pb-16 pt-6">{children}</div>
+        <div className="mx-auto max-w-3xl px-4 pb-16 pt-4">
+          <TopBar />
+          {children}
+        </div>
       </body>
     </html>
   );
