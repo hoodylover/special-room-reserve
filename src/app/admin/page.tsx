@@ -9,6 +9,7 @@ import {
   deleteClass,
   deleteRoom,
   deleteTeacher,
+  renameTeacher,
   renameRoom,
   savePeriods,
   setClassTeacher,
@@ -136,11 +137,19 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         <p className="text-sm text-slate-600">
           교사마다 6자리 코드가 생겨요. 선생님은 이 코드로 들어와 자기 예약만 고치거나 취소할 수 있어요.
         </p>
+        <p className="text-xs text-slate-500">
+          개인정보가 걱정되면 실명 대신 &lsquo;과학 전담&rsquo;, &lsquo;5-1 담임&rsquo;처럼 바꿔 저장해도 돼요. 시간표, 지금 전담 수업, 이미 만든 예약에 모두 반영돼요.
+          교사 코드는 그대로예요. 예전 시간표 파일을 다시 올리면 파일 속 이름으로 교사가 새로 생기니, 파일 속 이름도 같이 바꿔 주세요.
+        </p>
         <TeacherAdder />
         <ul className="divide-y divide-slate-100">
           {teachers.map((t) => (
             <li key={t.id} className="flex flex-wrap items-center gap-2 py-2">
-              <span className="flex-1 font-semibold">{t.name}</span>
+              <form action={renameTeacher} className="flex min-w-48 flex-1 gap-2">
+                <input type="hidden" name="id" value={t.id} />
+                <input name="name" defaultValue={t.name} maxLength={40} className="field py-1.5" aria-label="교사 이름" />
+                <button className="btn-sm ring-1 ring-slate-200">저장</button>
+              </form>
               <ReissueButton id={t.id} name={t.name} />
               <form action={deleteTeacher}>
                 <input type="hidden" name="id" value={t.id} />

@@ -23,6 +23,8 @@ export interface Store {
   createTeacher(name: string, codeHash: string): Promise<Teacher>;
   updateTeacher(id: number, patch: { name?: string; codeHash?: string }): Promise<void>;
   deleteTeacher(id: number): Promise<void>;
+  /** 교사 이름을 바꾼 뒤, 그 교사 예약의 표시 이름(반·교사)에 들어간 옛 이름을 새 이름으로 바꾼다. 바뀐 예약 수 */
+  relabelTeacherReservations(teacherId: number, oldName: string, newName: string): Promise<number>;
   findTeacherByCodeHash(codeHash: string): Promise<Teacher | null>;
 
   // 반
@@ -73,6 +75,11 @@ export interface Store {
 /** 시간표 칸끼리 겹침 검사가 필요한지: 반과 특별실이 모두 있는 수업만 */
 export function isRoomLesson(s: Pick<ScheduleInput, "classId" | "roomId">): boolean {
   return s.classId !== null && s.roomId !== null;
+}
+
+/** "4-1 김예린" → "4-1 과학 전담" (표시 이름 40자 제한) */
+export function relabel(label: string, oldName: string, newName: string): string {
+  return label.split(oldName).join(newName).slice(0, 40) || newName.slice(0, 40);
 }
 
 export const DEFAULT_ROOMS = ["체육관", "시청각실", "컴퓨터실", "과학실", "음악실", "놀이실"];

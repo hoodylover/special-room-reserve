@@ -147,6 +147,27 @@ export async function reissueCode(_prev: IssuedCodes, form: FormData): Promise<I
   return { error: "코드를 만들지 못했어요." };
 }
 
+/** 교사 이름 바꾸기. 시간표·지금 전담 수업은 교사 번호로 이어져 바로 바뀌고, 이미 만들어진 예약의 표시 이름도 바꾼다. */
+export async function renameTeacher(form: FormData) {
+  await requireAdmin();
+  const id = Number(form.get("id"));
+  const name = String(form.get("name") ?? "").trim().slice(0, 40);
+  if (!name) back("/admin#teachers", "이름을 입력해 주세요.");
+  const store = getStore();
+  const old = (await store.listTeachers()).find((t) => t.id === id);
+  if (!old) back("/admin#teachers", "교사를 찾을 수 없어요.");
+  if (old.name === name) back("/admin#teachers", "이름이 그대로예요.");
+  let n = 0;
+  try {
+    await store.updateTeacher(id, { name });
+    n = await store.relabelTeacherReservations(id, old.name, name);
+  } catch (err) {
+    back("/admin#teachers", errText(err));
+  }
+  forgetScheduled();
+  back("/admin#teachers", `'${name}'(으)로 바꿨어요. 시간표와 예약 ${n}건에도 반영했어요.`);
+}
+
 export async function deleteTeacher(form: FormData) {
   await requireAdmin();
   await getStore().deleteTeacher(Number(form.get("id")));

@@ -13,7 +13,7 @@ import {
   type ScheduleInput,
   type SchoolClass,
 } from "../types";
-import { BLOCKING, DEFAULT_PERIODS, DEFAULT_ROOMS, TRANSITIONS, isRoomLesson, statusPatchFor, type Store } from "./types";
+import { BLOCKING, DEFAULT_PERIODS, DEFAULT_ROOMS, TRANSITIONS, isRoomLesson, relabel, statusPatchFor, type Store } from "./types";
 
 /**
  * 로컬 개발용 저장소. Supabase 환경변수가 없을 때만 쓰인다.
@@ -194,6 +194,20 @@ export const fileStore: Store = {
         throw new DuplicateError("코드가 겹쳐요.");
       }
       Object.assign(t, patch);
+    });
+  },
+  relabelTeacherReservations(teacherId, oldName, newName) {
+    return mutate((db) => {
+      let n = 0;
+      for (const r of db.reservations) {
+        if (r.teacherId !== teacherId) continue;
+        if (r.roleLabel.includes(oldName)) {
+          r.roleLabel = relabel(r.roleLabel, oldName, newName);
+          n++;
+        }
+        if (r.createdBy === oldName) r.createdBy = newName;
+      }
+      return n;
     });
   },
   deleteTeacher(id) {
