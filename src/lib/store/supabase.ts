@@ -15,7 +15,7 @@ import {
   type SchoolClass,
   type Teacher,
 } from "../types";
-import { BLOCKING, TRANSITIONS, isRoomLesson, statusPatchFor, type Store } from "./types";
+import { BLOCKING, TRANSITIONS, isRoomLesson, relabel, statusPatchFor, type Store } from "./types";
 
 type RoomRow = { id: number; name: string; created_by: string | null; created_at: string; updated_at: string };
 type TeacherRow = { id: number; name: string; created_at: string };
@@ -214,6 +214,31 @@ export function createSupabaseStore(url: string, key: string): Store {
       return ok(db.from("teachers").update(row).eq("id", id));
     },
     deleteTeacher: (id) => ok(db.from("teachers").delete().eq("id", id)),
+    async relabelTeacherReservations(teacherId, oldName, newName) {
+      const { data, error } = await db
+        .from("reservations")
+        .select("id,role_label,created_by")
+        .eq("teacher_id", teacherId);
+      if (error) raise(error);
+      // 같은 표시 이름끼리 묶어 한 번에 바꾼다
+      const groups = new Map<string, number[]>();
+      for (const r of (data ?? []) as { id: number; role_label: string; created_by: string | null }[]) {
+        if (!r.role_label.includes(oldName)) continue;
+        const label = relabel(r.role_label, oldName, newName);
+        groups.set(label, [...(groups.get(label) ?? []), r.id]);
+      }
+      let n = 0;
+      for (const [label, ids] of groups) {
+        for (let i = 0; i < ids.length; i += 200) {
+          const part = ids.slice(i, i + 200);
+          await ok(db.from("reservations").update({ role_label: label }).in("id", part));
+          n += part.length;
+        }
+      }
+      // 만든 사람 표시도 옛 이름이면 바꾼다
+      await ok(db.from("reservations").update({ created_by: newName }).eq("teacher_id", teacherId).eq("created_by", oldName));
+      return n;
+    },
     async findTeacherByCodeHash(codeHash) {
       const { data, error } = await db
         .from("teachers")
