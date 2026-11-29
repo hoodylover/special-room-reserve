@@ -16,7 +16,7 @@ import { DEFAULT_MIDDLE_PERIODS, SCHOOL_MODE_LABEL, periodsFromForm, saveSchoolS
 import { getStore } from "@/lib/store";
 import { DEFAULT_PERIODS, afterSchoolTarget } from "@/lib/store/types";
 import { isValidTime, todayInSeoul } from "@/lib/time";
-import { ConflictError, DuplicateError, NotFoundError, type Period } from "@/lib/types";
+import { ConflictError, DuplicateError, NotFoundError } from "@/lib/types";
 
 function back(path: string, notice: string, tone?: "error"): never {
   const url = new URL(path, "http://x");

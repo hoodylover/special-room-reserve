@@ -5,6 +5,7 @@ import {
   DuplicateError,
   NotFoundError,
   StateError,
+  type Memo,
   type Period,
   type Reservation,
   type ReservationInput,
@@ -55,6 +56,27 @@ type ReservationRow = {
   created_at: string;
   updated_at: string;
 };
+
+type MemoRow = {
+  id: number;
+  body: string;
+  author: string;
+  teacher_id: number | null;
+  color: Memo["color"];
+  pinned: boolean;
+  room_id: number | null;
+  created_at: string;
+};
+const toMemo = (r: MemoRow): Memo => ({
+  id: r.id,
+  body: r.body,
+  author: r.author,
+  teacherId: r.teacher_id,
+  color: r.color,
+  pinned: r.pinned,
+  roomId: r.room_id,
+  createdAt: r.created_at,
+});
 
 /** 겹침 후보 중 특별실을 실제로 차지하는 칸 (반 수업, 방과후) */
 const roomLessons = (rows: unknown) =>
@@ -446,6 +468,33 @@ export function createSupabaseStore(url: string, key: string): Store {
       }
       return updated;
     },
+
+    async listMemos(limit = 40) {
+      const { data, error } = await db
+        .from("memos")
+        .select("*")
+        .order("pinned", { ascending: false })
+        .order("created_at", { ascending: false })
+        .limit(limit);
+      if (error) raise(error);
+      return (data as MemoRow[]).map(toMemo);
+    },
+    async getMemo(id) {
+      const { data, error } = await db.from("memos").select("*").eq("id", id).maybeSingle();
+      if (error) raise(error);
+      return data ? toMemo(data as MemoRow) : null;
+    },
+    async createMemo(input) {
+      const { data, error } = await db
+        .from("memos")
+        .insert({ body: input.body, author: input.author, teacher_id: input.teacherId, color: input.color, room_id: input.roomId })
+        .select()
+        .single();
+      if (error) raise(error);
+      return toMemo(data as MemoRow);
+    },
+    setMemoPinned: (id, pinned) => ok(db.from("memos").update({ pinned }).eq("id", id)),
+    deleteMemo: (id) => ok(db.from("memos").delete().eq("id", id)),
 
     async getSetting(key) {
       const { data, error } = await db.from("app_settings").select("value").eq("key", key).maybeSingle();

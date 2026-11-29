@@ -1,4 +1,6 @@
 import type {
+  Memo,
+  MemoInput,
   Period,
   Reservation,
   ReservationInput,
@@ -66,6 +68,13 @@ export interface Store {
   deleteFutureScheduled(scheduleId: number, fromDate: string): Promise<void>;
   /** 상태 변경. 현재 상태에서 할 수 없는 변경이면 StateError */
   changeStatus(id: number, action: StatusAction): Promise<Reservation>;
+
+  // 메모 패드 (고정 먼저, 최근 순)
+  listMemos(limit?: number): Promise<Memo[]>;
+  getMemo(id: number): Promise<Memo | null>;
+  createMemo(input: MemoInput): Promise<Memo>;
+  setMemoPinned(id: number, pinned: boolean): Promise<void>;
+  deleteMemo(id: number): Promise<void>;
 
   // 설정 (관리자 코드 해시 등)
   getSetting(key: string): Promise<string | null>;
