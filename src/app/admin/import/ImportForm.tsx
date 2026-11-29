@@ -1,5 +1,6 @@
 "use client";
 
+import { SubmitButton } from "@/components/SubmitButton";
 import Link from "next/link";
 import { useActionState } from "react";
 import { importTimetable, type ImportState } from "./actions";
@@ -129,9 +130,9 @@ export function ImportForm({ hasSchedules }: { hasSchedules: boolean }) {
           <input type="hidden" name="step" value="apply" />
           <input type="hidden" name="raw" value={p.raw} />
           <input type="hidden" name="replace" value={p.replace ? "1" : "0"} />
-          <button className="btn-primary" disabled={pending || p.count === 0}>
-            {pending ? "넣는 중…" : `${p.count}칸 넣기`}
-          </button>
+          <SubmitButton className="btn-primary" pendingText="넣는 중" doneText={null} disabled={pending || p.count === 0}>
+            {`${p.count}칸 넣기`}
+          </SubmitButton>
           <Link href="/admin/import" className="btn-secondary">
             다른 파일 고르기
           </Link>
@@ -167,9 +168,9 @@ export function ImportForm({ hasSchedules }: { hasSchedules: boolean }) {
         </span>
       </label>
       {state.error && <p className="text-sm font-medium text-rose-600">{state.error}</p>}
-      <button className="btn-primary w-full" disabled={pending}>
-        {pending ? "읽는 중…" : "미리 보기"}
-      </button>
+      <SubmitButton className="btn-primary w-full" pendingText="읽는 중" doneText={null} disabled={pending}>
+        미리 보기
+      </SubmitButton>
     </form>
   );
 }

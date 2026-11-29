@@ -1,3 +1,4 @@
+import { SubmitButton } from "@/components/SubmitButton";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { deleteReservation } from "@/app/actions";
@@ -53,9 +54,9 @@ export default async function DeleteReservationPage({ params }: { params: Promis
           <Link href={`/?date=${r.useDate}`} className="btn-secondary flex-1">
             취소
           </Link>
-          <button type="submit" className="btn-danger flex-1">
+          <SubmitButton className="btn-danger flex-1" pendingText="삭제 중" doneText={null}>
             삭제
-          </button>
+          </SubmitButton>
         </form>
       </section>
     </main>

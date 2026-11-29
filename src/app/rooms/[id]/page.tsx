@@ -24,7 +24,7 @@ export default async function RoomScreen({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ kiosk?: string; notice?: string }>;
+  searchParams: Promise<{ kiosk?: string; notice?: string; tone?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -54,24 +54,23 @@ export default async function RoomScreen({
   const panel = busy ? "bg-rose-600" : "bg-blue-700";
 
   return (
-    <main className={kiosk ? "fixed inset-0 z-50 flex flex-col bg-slate-900 text-white sm:flex-row" : "space-y-3"}>
+    <main className={kiosk ? "kiosk-root fixed inset-0 z-50 flex flex-col overflow-y-auto bg-slate-900 text-white" : "space-y-3"}>
       <LiveRefresh date={today} />
-      {!kiosk && sp.notice && <Notice text={sp.notice} />}
-      <div className={kiosk ? "flex flex-1 flex-col sm:flex-row" : "overflow-hidden rounded-3xl text-white shadow-lg sm:flex"}>
+      <div className={kiosk ? "flex min-h-full flex-1 flex-col sm:flex-row" : "overflow-hidden rounded-3xl text-white shadow-lg sm:flex"}>
         {/* 왼쪽: 지금 상태 */}
-        <section className={`flex flex-1 flex-col gap-6 p-6 sm:p-8 ${panel}`}>
-          <h1 className="text-3xl font-extrabold sm:text-4xl">{room.name}</h1>
+        <section className={`flex flex-1 flex-col gap-6 p-6 sm:p-8 ${kiosk ? "lg:p-12" : ""} ${panel}`}>
+          <h1 className={`font-extrabold ${kiosk ? "text-4xl sm:text-5xl lg:text-6xl" : "text-3xl sm:text-4xl"}`}>{room.name}</h1>
           <div className="flex flex-1 flex-col justify-center gap-4">
             {kiosk && sp.notice && (
-              <p role="status" className="rounded-xl bg-white/15 px-4 py-3 text-base font-semibold">
+              <p role="status" className={`rounded-xl px-4 py-3 text-base font-semibold ${sp.tone === "error" ? "bg-white text-rose-700" : "bg-white/15"}`}>
                 {sp.notice}
               </p>
             )}
             {state.kind === "free" ? (
               <>
                 <div>
-                  <p className="text-4xl font-extrabold sm:text-5xl">비어 있어요</p>
-                  <p className="mt-2 text-lg opacity-90">
+                  <p className={`font-extrabold ${kiosk ? "text-5xl sm:text-6xl lg:text-8xl" : "text-4xl sm:text-5xl"}`}>비어 있어요</p>
+                  <p className={`mt-2 opacity-90 ${kiosk ? "text-lg lg:text-2xl" : "text-lg"}`}>
                     {state.freeUntil ? `${state.freeUntil}까지 쓸 수 있어요.` : "오늘 남은 예약이 없어요."} 끝나는 시각을 눌러 바로 쓰세요.
                   </p>
                 </div>
@@ -83,7 +82,7 @@ export default async function RoomScreen({
                       fields={{ roomId, end, returnTo: self }}
                       needCode={needCode}
                       prompt={`${end}까지 ${room.name} 사용`}
-                      className="min-w-24 rounded-full border-2 border-white px-6 py-3 text-xl font-bold tabular-nums hover:bg-white hover:text-blue-700 active:scale-95"
+                      className={`min-w-24 rounded-full border-2 border-white px-6 py-3 text-xl font-bold tabular-nums hover:bg-white hover:text-blue-700 active:scale-95 ${kiosk ? "lg:px-8 lg:py-4 lg:text-2xl" : ""}`}
                     >
                       ~{end}
                     </CodeForm>
@@ -91,14 +90,14 @@ export default async function RoomScreen({
                 </div>
               </>
             ) : (
-              <BusyPanel r={state.current} confirmed={state.confirmed} needCode={needCode} self={self} roomName={room.name} />
+              <BusyPanel r={state.current} confirmed={state.confirmed} needCode={needCode} self={self} roomName={room.name} big={kiosk} />
             )}
           </div>
         </section>
 
         {/* 오른쪽: 시계와 다음 일정 */}
-        <aside className={`flex flex-col gap-4 p-6 sm:w-72 ${busy ? "bg-rose-800" : "bg-teal-500"}`}>
-          <Clock initialDate={formatDateKo(today)} initialTime={now} />
+        <aside className={`flex flex-col gap-4 p-6 sm:w-72 ${kiosk ? "lg:w-96 lg:p-8" : ""} ${busy ? "bg-rose-800" : "bg-teal-600"}`}>
+          <Clock initialDate={formatDateKo(today)} initialTime={now} big={kiosk} />
           <div className="flex-1">
             <p className="text-sm font-bold uppercase tracking-wide opacity-90">다음 일정</p>
             {upcoming.length === 0 ? (
@@ -117,9 +116,9 @@ export default async function RoomScreen({
             )}
           </div>
           {kiosk ? (
-            <Link href={`/?date=${today}`} className="rounded-full border-2 border-white/80 py-2 text-center text-sm font-bold">
+            <a href={`/?date=${today}`} className="rounded-full border-2 border-white/80 py-2 text-center text-sm font-bold hover:bg-white/10">
               🏠 전체 현황
-            </Link>
+            </a>
           ) : (
             <div className="flex flex-col gap-2">
               <Link
@@ -128,22 +127,15 @@ export default async function RoomScreen({
               >
                 미리 예약하기
               </Link>
-              <Link href={`${self}?kiosk=1`} className="text-center text-xs font-semibold opacity-80 hover:opacity-100">
+              {/* 새로 불러오기(전체 페이지)로 열어서 꾸밈 파일이 늘 새로 붙게 */}
+              <a href={`${self}?kiosk=1`} className="text-center text-xs font-semibold opacity-80 hover:opacity-100">
                 태블릿 전체 화면으로 보기
-              </Link>
+              </a>
             </div>
           )}
         </aside>
       </div>
     </main>
-  );
-}
-
-function Notice({ text }: { text: string }) {
-  return (
-    <p role="status" className="rounded-xl bg-slate-800 px-4 py-3 text-sm font-medium text-white">
-      {text}
-    </p>
   );
 }
 
@@ -153,21 +145,23 @@ function BusyPanel({
   needCode,
   self,
   roomName,
+  big,
 }: {
   r: Reservation;
   confirmed: boolean;
   needCode: boolean;
   self: string;
   roomName: string;
+  big: boolean;
 }) {
   const fields = { id: r.id, returnTo: self };
-  const btn = "rounded-full px-6 py-3 text-lg font-bold active:scale-95";
+  const btn = `rounded-full px-6 py-3 text-lg font-bold active:scale-95 ${big ? "lg:px-8 lg:py-4 lg:text-2xl" : ""}`;
   return (
     <>
       <div>
-        <p className="text-4xl font-extrabold sm:text-5xl">사용 중</p>
-        <p className="mt-2 text-xl font-semibold">{r.roleLabel}</p>
-        <p className="text-lg opacity-90">
+        <p className={`font-extrabold ${big ? "text-5xl sm:text-6xl lg:text-8xl" : "text-4xl sm:text-5xl"}`}>사용 중</p>
+        <p className={`mt-2 font-semibold ${big ? "text-xl lg:text-3xl" : "text-xl"}`}>{r.roleLabel}</p>
+        <p className={`opacity-90 ${big ? "text-lg lg:text-2xl" : "text-lg"}`}>
           {r.purpose} · {r.endTime}까지
         </p>
         {!confirmed && (

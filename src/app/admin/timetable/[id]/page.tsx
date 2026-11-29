@@ -1,6 +1,6 @@
+import { SubmitButton } from "@/components/SubmitButton";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { Notice } from "@/components/Notice";
 import { SetupNotice } from "@/components/SetupNotice";
 import { currentActor } from "@/lib/auth";
 import { load } from "@/lib/store/load";
@@ -38,7 +38,6 @@ export default async function EditSchedulePage({
           ← 시간표로
         </Link>
       </div>
-      <Notice text={sp.notice} />
 
       <form action={updateSchedule} className="space-y-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
         <input type="hidden" name="id" value={s.id} />
@@ -122,13 +121,15 @@ export default async function EditSchedulePage({
         <p className="text-xs text-slate-500">
           교시를 고르면 그 교시 시각으로 저장돼요. 고치면 오늘부터 아직 쓰지 않은 예약도 새 내용으로 바뀌어요.
         </p>
-        <button className="btn-primary w-full">저장</button>
+        <SubmitButton className="btn-primary w-full">저장</SubmitButton>
       </form>
 
       <form action={deleteSchedule} className="text-right">
         <input type="hidden" name="id" value={s.id} />
         <input type="hidden" name="returnTo" value={back} />
-        <button className="btn-sm text-rose-700 hover:bg-rose-50">이 칸 비우기</button>
+        <SubmitButton className="btn-sm text-rose-700 hover:bg-rose-50" pendingText="비우는 중" doneText={null}>
+          이 칸 비우기
+        </SubmitButton>
       </form>
     </main>
   );

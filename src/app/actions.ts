@@ -28,10 +28,12 @@ function safeReturn(raw: FormDataEntryValue | null, fallback: string): string {
   return s.startsWith("/") && !s.startsWith("//") ? s : fallback;
 }
 
-function withNotice(path: string, notice?: string): string {
+function withNotice(path: string, notice?: string, failed = false): string {
   if (!notice) return path;
   const url = new URL(path, "http://x");
   url.searchParams.set("notice", notice);
+  if (failed) url.searchParams.set("tone", "error");
+  else url.searchParams.delete("tone");
   return url.pathname + url.search + url.hash;
 }
 
@@ -145,6 +147,7 @@ export async function changeStatus(form: FormData) {
   const action = String(form.get("action")) as StatusAction;
   const back = safeReturn(form.get("returnTo"), homeFor(String(form.get("date") ?? "")));
   let notice: string;
+  let failed = false;
   try {
     if (!["start", "unused", "end"].includes(action)) throw new StateError("알 수 없는 동작이에요.");
     const store = getStore();
@@ -156,15 +159,17 @@ export async function changeStatus(form: FormData) {
     notice = ACTION_DONE[action];
   } catch (err) {
     notice = messageOf(err, "상태를 바꾸지 못했어요. 잠시 뒤 다시 시도해 주세요.");
+    failed = true;
   }
   revalidatePath("/");
-  redirect(withNotice(back, notice));
+  redirect(withNotice(back, notice, failed));
 }
 
 export async function deleteReservation(form: FormData) {
   const id = Number(form.get("id"));
   const date = String(form.get("date") ?? "");
   let notice = "예약을 삭제했어요.";
+  let failed = false;
   try {
     const store = getStore();
     const r = await store.getReservation(id);
@@ -179,9 +184,10 @@ export async function deleteReservation(form: FormData) {
     }
   } catch (err) {
     notice = messageOf(err, "삭제하지 못했어요. 잠시 뒤 다시 시도해 주세요.");
+    failed = true;
   }
   revalidatePath("/");
-  redirect(withNotice(homeFor(date), notice));
+  redirect(withNotice(homeFor(date), notice, failed));
 }
 
 /** 비어 있는 특별실을 지금 바로 사용 (사진의 "Room Available" 버튼) */
@@ -191,6 +197,7 @@ export async function useNow(form: FormData) {
   const purpose = String(form.get("purpose") ?? "").trim().slice(0, 100) || "바로 사용";
   const back = safeReturn(form.get("returnTo"), `/rooms/${roomId}`);
   let notice: string;
+  let failed = false;
   try {
     if (!isValidTime(end)) throw new StateError("끝나는 시각을 골라 주세요.");
     const actor = await resolveActor(form);
@@ -222,7 +229,8 @@ export async function useNow(form: FormData) {
     notice = `${end}까지 사용으로 표시했어요.`;
   } catch (err) {
     notice = messageOf(err, "사용으로 바꾸지 못했어요. 잠시 뒤 다시 시도해 주세요.");
+    failed = true;
   }
   revalidatePath("/");
-  redirect(withNotice(back, notice));
+  redirect(withNotice(back, notice, failed));
 }

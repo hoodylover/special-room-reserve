@@ -15,11 +15,17 @@ import { getStore } from "@/lib/store";
 import { isValidTime, todayInSeoul } from "@/lib/time";
 import { ConflictError, DuplicateError, NotFoundError, type Period } from "@/lib/types";
 
-function back(path: string, notice: string): never {
+function back(path: string, notice: string, tone?: "error"): never {
   const url = new URL(path, "http://x");
   url.searchParams.set("notice", notice);
+  if (tone) url.searchParams.set("tone", tone);
   revalidatePath("/", "layout");
   redirect(url.pathname + url.search + url.hash);
+}
+
+/** 실패 안내: 빨간 알림으로 보여 주고, 버튼에는 '저장됨' 대신 '확인 필요'가 떠요. */
+function fail(path: string, notice: string): never {
+  back(path, notice, "error");
 }
 
 async function requireAdmin() {
@@ -70,7 +76,7 @@ export async function addRooms(form: FormData) {
       await store.createRoom(n.slice(0, 30));
       added++;
     } catch (err) {
-      if (!(err instanceof DuplicateError)) back("/admin#rooms", errText(err));
+      if (!(err instanceof DuplicateError)) fail("/admin#rooms", errText(err));
     }
   }
   back("/admin#rooms", `특별실 ${added}개를 추가했어요.`);
@@ -79,11 +85,11 @@ export async function addRooms(form: FormData) {
 export async function renameRoom(form: FormData) {
   await requireAdmin();
   const name = String(form.get("name") ?? "").trim().slice(0, 30);
-  if (!name) back("/admin#rooms", "이름을 입력해 주세요.");
+  if (!name) fail("/admin#rooms", "이름을 입력해 주세요.");
   try {
     await getStore().renameRoom(Number(form.get("id")), name);
   } catch (err) {
-    back("/admin#rooms", errText(err));
+    fail("/admin#rooms", errText(err));
   }
   back("/admin#rooms", "특별실 이름을 바꿨어요.");
 }
@@ -152,17 +158,17 @@ export async function renameTeacher(form: FormData) {
   await requireAdmin();
   const id = Number(form.get("id"));
   const name = String(form.get("name") ?? "").trim().slice(0, 40);
-  if (!name) back("/admin#teachers", "이름을 입력해 주세요.");
+  if (!name) fail("/admin#teachers", "이름을 입력해 주세요.");
   const store = getStore();
   const old = (await store.listTeachers()).find((t) => t.id === id);
-  if (!old) back("/admin#teachers", "교사를 찾을 수 없어요.");
-  if (old.name === name) back("/admin#teachers", "이름이 그대로예요.");
+  if (!old) fail("/admin#teachers", "교사를 찾을 수 없어요.");
+  if (old.name === name) fail("/admin#teachers", "이름이 그대로예요.");
   let n = 0;
   try {
     await store.updateTeacher(id, { name });
     n = await store.relabelTeacherReservations(id, old.name, name);
   } catch (err) {
-    back("/admin#teachers", errText(err));
+    fail("/admin#teachers", errText(err));
   }
   forgetScheduled();
   back("/admin#teachers", `'${name}'(으)로 바꿨어요. 시간표와 예약 ${n}건에도 반영했어요.`);
@@ -192,7 +198,7 @@ export async function addClasses(form: FormData) {
       await store.createClass(name.slice(0, 20), teacher?.id ?? null);
       added++;
     } catch (err) {
-      if (!(err instanceof DuplicateError)) back("/admin#classes", errText(err));
+      if (!(err instanceof DuplicateError)) fail("/admin#classes", errText(err));
     }
   }
   back(
@@ -232,7 +238,7 @@ export async function savePeriods(form: FormData) {
     const end = String(form.get(`end${no}`) ?? "");
     if (!start && !end) continue;
     if (!isValidTime(start) || !isValidTime(end) || start >= end) {
-      back("/admin#periods", `${no}교시 시각을 확인해 주세요.`);
+      fail("/admin#periods", `${no}교시 시각을 확인해 주세요.`);
     }
     periods.push({ no, label: `${no}교시`, startTime: start, endTime: end });
   }
@@ -270,8 +276,8 @@ export async function addSchedule(form: FormData) {
   const path = safeReturn(form.get("returnTo"), "/admin/timetable");
   const weekdays = form.getAll("weekday").map(Number).filter((n) => n >= 1 && n <= 5);
   const periodNos = form.getAll("period").map(Number);
-  if (!f.classId && !f.target) back(path, "반을 고르거나 대상(예: 3·4학년)을 적어 주세요.");
-  if (weekdays.length === 0 || periodNos.length === 0) back(path, "요일과 교시를 하나 이상 골라 주세요.");
+  if (!f.classId && !f.target) fail(path, "반을 고르거나 대상(예: 3·4학년)을 적어 주세요.");
+  if (weekdays.length === 0 || periodNos.length === 0) fail(path, "요일과 교시를 하나 이상 골라 주세요.");
 
   const store = getStore();
   const periods = await store.listPeriods();
@@ -286,7 +292,7 @@ export async function addSchedule(form: FormData) {
         added++;
       } catch (err) {
         if (err instanceof ConflictError) clashes.push(`${"월화수목금"[wd - 1]} ${no}교시`);
-        else back(path, errText(err));
+        else fail(path, errText(err));
       }
     }
   }
@@ -313,14 +319,14 @@ export async function updateSchedule(form: FormData) {
       endTime = p.endTime;
     }
   }
-  if (!f.classId && !f.target) back(self, "반을 고르거나 대상(예: 3·4학년)을 적어 주세요.");
-  if (!(weekday >= 1 && weekday <= 5)) back(self, "요일을 골라 주세요.");
-  if (!isValidTime(startTime) || !isValidTime(endTime) || startTime >= endTime) back(self, "시각을 확인해 주세요.");
+  if (!f.classId && !f.target) fail(self, "반을 고르거나 대상(예: 3·4학년)을 적어 주세요.");
+  if (!(weekday >= 1 && weekday <= 5)) fail(self, "요일을 골라 주세요.");
+  if (!isValidTime(startTime) || !isValidTime(endTime) || startTime >= endTime) fail(self, "시각을 확인해 주세요.");
   try {
     await store.updateSchedule(id, { ...f, weekday, startTime, endTime });
     await store.deleteFutureScheduled(id, todayInSeoul());
   } catch (err) {
-    back(self, errText(err));
+    fail(self, errText(err));
   }
   forgetScheduled();
   back(ret, "시간표 칸을 고쳤어요.");

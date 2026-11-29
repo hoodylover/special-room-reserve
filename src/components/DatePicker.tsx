@@ -21,7 +21,7 @@ export function DatePicker({
   const [open, setOpen] = useState(false);
 
   return (
-    <div className="rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-200">
+    <div className="p-2">
       <div className="flex items-center gap-2">
         <Link href={`/?date=${prev}`} className="btn-ghost" aria-label="이전 날짜">
           ‹
@@ -41,7 +41,7 @@ export function DatePicker({
       </div>
       {open && (
         <form
-          className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3"
+          className="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-100 px-2 pt-2"
           onSubmit={(e) => {
             e.preventDefault();
             const v = new FormData(e.currentTarget).get("date");

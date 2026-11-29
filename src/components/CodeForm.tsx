@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
+import { Spinner } from "./SubmitButton";
 
 /**
  * 여럿이 함께 쓰는 특별실 화면용 버튼.
@@ -112,8 +113,14 @@ function Trigger({
 }) {
   const { pending } = useFormStatus();
   return (
-    <button type="submit" className={className} onClick={onClick} disabled={pending}>
-      {pending ? "처리 중…" : children}
+    <button type="submit" className={`inline-flex items-center justify-center gap-2 ${className}`} onClick={onClick} disabled={pending} aria-busy={pending}>
+      {pending ? (
+        <>
+          <Spinner /> 처리 중
+        </>
+      ) : (
+        children
+      )}
     </button>
   );
 }

@@ -7,11 +7,30 @@
   color-scheme: light;
 }
 
-input,
-select,
-textarea,
-button {
-  font: inherit;
+/* 버튼·입력칸 글꼴은 Tailwind 기본(preflight)이 이미 이어받게 한다.
+   여기서 레이어 밖에 다시 쓰면 text-xl 같은 크기 지정을 덮어써서 버튼 글자가 모두 같은 크기가 됐다. */
+
+/* 태블릿 화면이 떠 있으면 뒤 페이지가 스크롤되지 않게 */
+body:has(.kiosk-root) {
+  overflow: hidden;
+}
+
+/* 다른 화면으로 넘어가는 중이면 지금 화면 대신 스켈레톤 (NavSkeleton) */
+body[data-nav-pending] #page {
+  display: none;
+}
+
+@keyframes shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
 }
 
 @layer components {
@@ -19,18 +38,63 @@ button {
     @apply w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-base outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200 aria-[invalid=true]:border-rose-400 aria-[invalid=true]:ring-rose-100;
   }
   .btn-primary {
-    @apply inline-flex items-center justify-center rounded-xl bg-sky-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-sky-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700 disabled:opacity-60;
+    @apply inline-flex items-center justify-center whitespace-nowrap rounded-xl bg-sky-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-sky-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700 disabled:opacity-60;
   }
   .btn-secondary {
-    @apply inline-flex items-center justify-center rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 ring-1 ring-inset ring-slate-300 hover:bg-slate-50;
+    @apply inline-flex items-center justify-center whitespace-nowrap rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 ring-1 ring-inset ring-slate-300 hover:bg-slate-50;
   }
   .btn-danger {
-    @apply inline-flex items-center justify-center rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-rose-700;
+    @apply inline-flex items-center justify-center whitespace-nowrap rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-rose-700 disabled:opacity-60;
   }
   .btn-ghost {
     @apply inline-flex size-10 items-center justify-center rounded-xl text-2xl leading-none text-slate-500 hover:bg-slate-100;
   }
   .btn-sm {
-    @apply inline-flex items-center justify-center rounded-lg px-3 py-1.5 text-sm font-semibold;
+    @apply inline-flex h-9 shrink-0 items-center justify-center whitespace-nowrap rounded-lg px-3 text-sm font-semibold disabled:opacity-60;
+  }
+  /* 저장 버튼 옆에 쓰는 테두리 버튼 */
+  .btn-outline {
+    @apply bg-white text-slate-700 ring-1 ring-inset ring-slate-300 hover:bg-slate-50;
+  }
+
+  /* 스켈레톤: 회색 판 위로 빛이 지나간다 */
+  .skeleton {
+    @apply relative overflow-hidden rounded-lg bg-slate-200/80;
+  }
+  .skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.6), transparent);
+    animation: shimmer 1.2s infinite;
+  }
+
+  /* 저장 중인 폼: 입력칸이 스켈레톤처럼 반짝이고 못 고치게 */
+  form:has([data-pending="true"]) .field {
+    @apply pointer-events-none border-slate-200 text-slate-400;
+    background: linear-gradient(90deg, var(--color-slate-100) 25%, var(--color-slate-200) 50%, var(--color-slate-100) 75%);
+    background-size: 200% 100%;
+    animation: field-shimmer 1.2s linear infinite;
+  }
+  button[data-flash="done"],
+  button[data-flash="done"]:hover {
+    @apply bg-emerald-600 text-white ring-emerald-600;
+  }
+  button[data-flash="fail"],
+  button[data-flash="fail"]:hover {
+    @apply bg-rose-600 text-white ring-rose-600;
+  }
+  .toast-in {
+    animation: toast-in 0.2s ease-out;
+  }
+}
+
+@keyframes field-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
   }
 }

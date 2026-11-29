@@ -3,9 +3,9 @@ import { changeStatus } from "./actions";
 import { DatePicker } from "@/components/DatePicker";
 import { LiveRefresh } from "@/components/LiveRefresh";
 import { MyAlerts } from "@/components/MyAlerts";
-import { Notice } from "@/components/Notice";
 import { SetupNotice } from "@/components/SetupNotice";
 import { StatusBadge } from "@/components/StatusBadge";
+import { SubmitButton } from "@/components/SubmitButton";
 import { canManage, currentActor, type Actor } from "@/lib/auth";
 import { ensureScheduled } from "@/lib/schedule";
 import { effectiveStatus, roomNow } from "@/lib/status";
@@ -46,26 +46,22 @@ export default async function Home({
   return (
     <main className="space-y-4">
       <LiveRefresh date={date} />
-      <header className="flex items-end justify-between gap-3">
+      <header className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight">특별실 현황</h1>
-          <p className="mt-1 text-sm text-slate-500">빈 특별실을 누르면 바로 쓸 수 있어요.</p>
+          <p className="mt-0.5 text-sm text-slate-500">빈 특별실을 누르면 바로 쓸 수 있어요.</p>
         </div>
-        <Link href={signedIn ? `/reservations/new?date=${date}` : `/login?next=/reservations/new?date=${date}`} className="btn-primary shrink-0">
-          + 예약
-        </Link>
+        <div className="flex items-center gap-2">
+          <Link href="/now" className="btn-secondary text-violet-800 ring-violet-200 hover:bg-violet-50">
+            지금 전담 수업
+          </Link>
+          <Link href={signedIn ? `/reservations/new?date=${date}` : `/login?next=/reservations/new?date=${date}`} className="btn-primary">
+            + 예약
+          </Link>
+        </div>
       </header>
 
-      <Notice text={sp.notice} />
       {actor.teacher && <MyAlerts />}
-
-      <Link
-        href="/now"
-        className="flex items-center justify-between rounded-2xl bg-violet-700 px-4 py-3 text-white shadow-sm hover:bg-violet-800"
-      >
-        <span className="font-bold">지금 어느 반이 전담 수업 중일까?</span>
-        <span className="text-sm">교실 수업까지 보기 →</span>
-      </Link>
 
       {rooms.length === 0 && (
         <p className="rounded-2xl bg-white p-6 text-center text-slate-500 ring-1 ring-slate-200">
@@ -73,38 +69,44 @@ export default async function Home({
         </p>
       )}
 
-      {/* 지금 상태: 큰 타일 (오늘만) */}
+      {/* 지금 상태: 색깔 타일 (오늘만) */}
       {isToday && rooms.length > 0 && (
-        <section aria-label="지금 상태" className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <section aria-label="지금 상태" className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4">
           {rooms.map((room) => (
             <NowTile key={room.id} room={room} list={byRoom.get(room.id) ?? []} now={now} />
           ))}
         </section>
       )}
 
-      <DatePicker
-        date={date}
-        label={`${formatDateKo(date)}${isToday ? " · 오늘" : ""}`}
-        prev={shiftDate(date, -1)}
-        next={shiftDate(date, 1)}
-        today={today}
-      />
-
-      <ul className="space-y-3">
-        {rooms.map((room) => (
-          <RoomCard
-            key={room.id}
-            room={room}
+      {rooms.length > 0 && (
+        <section aria-label="날짜별 일정" className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
+          <DatePicker
             date={date}
+            label={`${formatDateKo(date)}${isToday ? " · 오늘" : ""}`}
+            prev={shiftDate(date, -1)}
+            next={shiftDate(date, 1)}
             today={today}
-            now={now}
-            list={byRoom.get(room.id) ?? []}
-            actor={actor}
           />
-        ))}
-      </ul>
+          <ul className="divide-y divide-slate-100 border-t border-slate-100">
+            {rooms.map((room) => (
+              <RoomRow
+                key={room.id}
+                room={room}
+                date={date}
+                today={today}
+                now={now}
+                list={byRoom.get(room.id) ?? []}
+                actor={actor}
+              />
+            ))}
+          </ul>
+          <p className="border-t border-slate-100 px-4 py-2 text-xs text-slate-500">
+            특별실 이름을 누르면 그날 예약을 자세히 보고 고칠 수 있어요.
+          </p>
+        </section>
+      )}
 
-      <p className="pt-2 text-center text-xs text-slate-500">
+      <p className="text-center text-xs text-slate-500">
         특별실 컴퓨터에서 수업 시작 때 사용 여부를 묻게 하려면{" "}
         <Link href="/pc" className="font-semibold text-sky-700 underline">
           특별실 PC 연결
@@ -120,7 +122,7 @@ function NowTile({ room, list, now }: { room: Room; list: Reservation[]; now: st
   return (
     <Link
       href={`/rooms/${room.id}`}
-      className={`flex min-h-28 flex-col justify-between rounded-2xl p-4 text-white shadow-sm transition active:scale-[0.98] ${
+      className={`flex min-h-24 flex-col justify-between gap-2 rounded-2xl p-3.5 text-white shadow-sm transition active:scale-[0.98] ${
         busy ? "bg-rose-600 hover:bg-rose-700" : "bg-emerald-600 hover:bg-emerald-700"
       }`}
     >
@@ -140,7 +142,15 @@ function NowTile({ room, list, now }: { room: Room; list: Reservation[]; now: st
   );
 }
 
-function RoomCard({
+const CHIP: Record<string, string> = {
+  reserved: "bg-sky-50 text-sky-800 ring-sky-200",
+  in_use: "bg-rose-50 text-rose-700 ring-rose-200",
+  done: "bg-slate-50 text-slate-500 ring-slate-200",
+  unused: "bg-amber-50 text-amber-800 ring-amber-200 line-through",
+};
+
+/** 특별실 한 줄: 이름 + 예약 시간 칩. 누르면 펼쳐서 자세히 보고 고친다. */
+function RoomRow({
   room,
   date,
   today,
@@ -155,29 +165,61 @@ function RoomCard({
   list: Reservation[];
   actor: Actor;
 }) {
+  const sorted = [...list].sort((a, b) => a.startTime.localeCompare(b.startTime));
+  const shown = sorted.slice(0, 6);
   return (
-    <li className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
-      <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
-        <Link href={`/rooms/${room.id}`} className="text-lg font-bold hover:underline">
-          {room.name}
-        </Link>
-        <Link
-          href={`/reservations/new?date=${date}&room=${room.id}`}
-          className="btn-sm text-sky-700 hover:bg-sky-50"
-          aria-label={`${room.name} 예약 추가`}
-        >
-          + 예약
-        </Link>
-      </div>
-      {list.length === 0 ? (
-        <p className="px-4 py-4 text-sm text-slate-400">이 날짜에 예약이 없어요.</p>
-      ) : (
-        <ul className="divide-y divide-slate-100">
-          {list.map((r) => (
-            <ReservationRow key={r.id} r={r} date={date} today={today} now={now} mine={canManage(r, actor)} />
-          ))}
-        </ul>
-      )}
+    <li>
+      <details className="group">
+        <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-2.5 hover:bg-slate-50 [&::-webkit-details-marker]:hidden">
+          <span className="w-4 shrink-0 text-slate-400 transition group-open:rotate-90" aria-hidden>
+            ›
+          </span>
+          <span className="w-24 shrink-0 truncate font-bold sm:w-28">{room.name}</span>
+          <span className="flex min-w-0 flex-1 flex-wrap gap-1.5">
+            {sorted.length === 0 ? (
+              <span className="text-sm text-slate-400">예약 없음</span>
+            ) : (
+              <>
+                {shown.map((r) => {
+                  const eff = effectiveStatus(r, today, now);
+                  return (
+                    <span
+                      key={r.id}
+                      title={`${r.startTime}–${r.endTime} ${r.roleLabel} ${r.purpose}`}
+                      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${CHIP[eff.status]}`}
+                    >
+                      {eff.status === "in_use" && <span className="size-1.5 animate-pulse rounded-full bg-rose-500" aria-hidden />}
+                      {r.startTime}–{r.endTime}
+                      <span className="max-w-24 truncate font-medium opacity-80">{r.roleLabel}</span>
+                    </span>
+                  );
+                })}
+                {sorted.length > shown.length && (
+                  <span className="text-xs font-semibold text-slate-500">+{sorted.length - shown.length}</span>
+                )}
+              </>
+            )}
+          </span>
+          <span className="shrink-0 text-xs font-semibold text-slate-400">{sorted.length > 0 && `${sorted.length}건`}</span>
+        </summary>
+        <div className="border-t border-slate-100 bg-slate-50/60">
+          {sorted.length > 0 && (
+            <ul className="divide-y divide-slate-100">
+              {sorted.map((r) => (
+                <ReservationRow key={r.id} r={r} date={date} today={today} now={now} mine={canManage(r, actor)} />
+              ))}
+            </ul>
+          )}
+          <div className="flex flex-wrap gap-2 px-4 py-2.5">
+            <Link href={`/reservations/new?date=${date}&room=${room.id}`} className="btn-sm text-sky-700 ring-1 ring-inset ring-sky-200 hover:bg-sky-50">
+              + {room.name} 예약
+            </Link>
+            <Link href={`/rooms/${room.id}`} className="btn-sm text-slate-600 hover:bg-slate-100">
+              특별실 화면 →
+            </Link>
+          </div>
+        </div>
+      </details>
     </li>
   );
 }
@@ -259,12 +301,13 @@ function StatusButton({
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="date" value={date} />
       <input type="hidden" name="action" value={action} />
-      <button
-        type="submit"
+      <SubmitButton
         className={`btn-sm ${action === "end" ? "bg-slate-800 text-white hover:bg-slate-900" : "bg-amber-100 text-amber-900 hover:bg-amber-200"}`}
+        pendingText="처리 중"
+        doneText={null}
       >
         {children}
-      </button>
+      </SubmitButton>
     </form>
   );
 }
