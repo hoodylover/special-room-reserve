@@ -2,16 +2,28 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { deleteReservation } from "@/app/actions";
 import { StatusBadge } from "@/components/StatusBadge";
-import { getStore } from "@/lib/store";
+import { SetupNotice } from "@/components/SetupNotice";
+import { load } from "@/lib/store/load";
+import { canManage, currentActor } from "@/lib/auth";
+import { Notice } from "@/components/Notice";
 import { formatDateKo } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 
 export default async function DeleteReservationPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const store = getStore();
-  const [rooms, r] = await Promise.all([store.listRooms(), store.getReservation(Number(id))]);
+  const loaded = await load((store) => Promise.all([store.listRooms(), store.getReservation(Number(id)), currentActor()]));
+  if (!loaded.ok) return <SetupNotice problem={loaded.problem} />;
+  const [rooms, r, actor] = loaded.data;
   if (!r) notFound();
+  if (!canManage(r, actor)) {
+    return (
+      <main className="space-y-4">
+        <h1 className="text-2xl font-extrabold tracking-tight">예약 삭제</h1>
+        <Notice text="예약한 선생님만 지울 수 있어요. 오른쪽 위에서 교사 코드로 들어와 주세요." />
+      </main>
+    );
+  }
   const room = rooms.find((x) => x.id === r.roomId);
 
   return (
@@ -28,7 +40,7 @@ export default async function DeleteReservationPage({ params }: { params: Promis
           <dd className="tabular-nums">
             {r.startTime}–{r.endTime}
           </dd>
-          <dt className="text-slate-500">직책 표시</dt>
+          <dt className="text-slate-500">예약한 사람</dt>
           <dd>{r.roleLabel}</dd>
           <dt className="text-slate-500">상태</dt>
           <dd>

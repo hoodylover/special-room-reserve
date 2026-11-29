@@ -1,31 +1,40 @@
 import { notFound } from "next/navigation";
+import { Notice } from "@/components/Notice";
 import { ReservationForm } from "@/components/ReservationForm";
-import { getStore } from "@/lib/store";
+import { SetupNotice } from "@/components/SetupNotice";
+import { canManage, currentActor } from "@/lib/auth";
+import { load } from "@/lib/store/load";
 
 export const dynamic = "force-dynamic";
 
 export default async function EditReservationPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const store = getStore();
-  const [rooms, r] = await Promise.all([store.listRooms(), store.getReservation(Number(id))]);
+  const loaded = await load((store) =>
+    Promise.all([store.listRooms(), store.getReservation(Number(id)), currentActor()]),
+  );
+  if (!loaded.ok) return <SetupNotice problem={loaded.problem} />;
+  const [rooms, r, actor] = loaded.data;
   if (!r) notFound();
 
   return (
     <main className="space-y-4">
       <h1 className="text-2xl font-extrabold tracking-tight">예약 수정</h1>
-      <ReservationForm
-        rooms={rooms}
-        cancelHref={`/?date=${r.useDate}`}
-        defaults={{
-          id: r.id,
-          roomId: String(r.roomId),
-          useDate: r.useDate,
-          startTime: r.startTime,
-          endTime: r.endTime,
-          purpose: r.purpose,
-          roleLabel: r.roleLabel,
-        }}
-      />
+      {canManage(r, actor) ? (
+        <ReservationForm
+          rooms={rooms}
+          cancelHref={`/?date=${r.useDate}`}
+          defaults={{
+            id: r.id,
+            roomId: String(r.roomId),
+            useDate: r.useDate,
+            startTime: r.startTime,
+            endTime: r.endTime,
+            purpose: r.purpose,
+          }}
+        />
+      ) : (
+        <Notice text="예약한 선생님만 고칠 수 있어요. 오른쪽 위에서 교사 코드로 들어와 주세요." />
+      )}
     </main>
   );
 }

@@ -1,13 +1,13 @@
 import { isValidDate, isValidTime } from "./time";
 import type { ReservationInput } from "./types";
 
-export type FieldErrors = Partial<Record<keyof ReservationInput | "form", string>>;
+export type FieldErrors = Partial<Record<"roomId" | "useDate" | "startTime" | "endTime" | "purpose" | "roleLabel" | "form", string>>;
 
 export const PURPOSE_MAX = 100;
 export const ROLE_MAX = 40;
 
 export function parseReservationForm(form: FormData): {
-  values: Record<keyof ReservationInput, string>;
+  values: Record<"roomId" | "useDate" | "startTime" | "endTime" | "purpose" | "roleLabel", string>;
   input: ReservationInput | null;
   errors: FieldErrors;
 } {
@@ -34,8 +34,6 @@ export function parseReservationForm(form: FormData): {
   }
   if (!values.purpose) errors.purpose = "사용 목적을 입력해 주세요.";
   else if (values.purpose.length > PURPOSE_MAX) errors.purpose = `사용 목적은 ${PURPOSE_MAX}자 이내로 입력해 주세요.`;
-  if (!values.roleLabel) errors.roleLabel = "직책 표시를 입력해 주세요.";
-  else if (values.roleLabel.length > ROLE_MAX) errors.roleLabel = `직책 표시는 ${ROLE_MAX}자 이내로 입력해 주세요.`;
 
   const input =
     Object.keys(errors).length === 0

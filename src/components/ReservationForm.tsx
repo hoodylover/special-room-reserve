@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useActionState } from "react";
 import { useFormStatus } from "react-dom";
 import { saveReservation, type FormState } from "@/app/actions";
-import { PURPOSE_MAX, ROLE_MAX } from "@/lib/validation";
+import { PURPOSE_MAX } from "@/lib/validation";
 import type { Room } from "@/lib/types";
 
 export interface FormDefaults {
@@ -14,7 +14,7 @@ export interface FormDefaults {
   startTime: string;
   endTime: string;
   purpose: string;
-  roleLabel: string;
+  roleLabel?: string;
 }
 
 function SubmitButton() {
@@ -133,17 +133,18 @@ export function ReservationForm({
         />
       </Field>
 
-      <Field label="직책 표시" htmlFor="roleLabel" error={e.roleLabel} hint="로그인이 없어서 입력한 문구가 그대로 보여요.">
-        <input
-          id="roleLabel"
-          name="roleLabel"
-          maxLength={ROLE_MAX}
-          defaultValue={v.roleLabel}
-          placeholder="예: 5-4 담임 교사"
-          className="field"
-          aria-invalid={!!e.roleLabel}
-        />
-      </Field>
+      {!defaults.id && (
+        <Field label="매주 반복" htmlFor="repeatWeeks" hint="같은 요일·시간으로 몇 주 동안 예약할지 골라요. 겹치는 주는 빼고 예약해요.">
+          <select id="repeatWeeks" name="repeatWeeks" defaultValue="1" className="field">
+            <option value="1">반복 안 함 (이번 한 번)</option>
+            {[2, 3, 4, 6, 8, 10, 12, 16, 20].map((n) => (
+              <option key={n} value={n}>
+                {n}주 동안 매주
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
 
       <div className="flex gap-2 pt-2">
         <Link href={cancelHref} className="btn-secondary flex-1">

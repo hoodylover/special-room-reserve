@@ -1,4 +1,5 @@
 -- 특별실 현황 앱 스키마 (Supabase SQL Editor에 그대로 붙여넣어 실행)
+-- 이 파일을 실행한 뒤 supabase/migrations/002_admin_timetable.sql도 이어서 실행하세요.
 -- 여러 번 실행해도 안전하도록 작성했어요.
 
 create extension if not exists btree_gist;
@@ -65,6 +66,10 @@ create policy "anyone can do anything" on public.rooms
 drop policy if exists "anyone can do anything" on public.reservations;
 create policy "anyone can do anything" on public.reservations
   for all to anon, authenticated using (true) with check (true);
+
+-- 새 Supabase 프로젝트는 새 테이블을 Data API에 자동으로 열지 않을 수 있어 권한을 직접 준다
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on public.rooms, public.reservations to anon, authenticated;
 
 -- 기본 특별실
 insert into public.rooms (name, created_by) values

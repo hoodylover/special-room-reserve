@@ -57,3 +57,24 @@ export function normalizeTime(value: string): string {
 export function overlaps(aStart: string, aEnd: string, bStart: string, bEnd: string): boolean {
   return aStart < bEnd && aEnd > bStart;
 }
+
+/** 날짜의 요일 (1=월 … 7=일) */
+export function weekdayOf(date: string): number {
+  const d = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return d === 0 ? 7 : d;
+}
+
+export const WEEKDAY_LABEL = ["", "월", "화", "수", "목", "금", "토", "일"];
+
+/** "09:40" → 580 */
+export function toMinutes(t: string): number {
+  const [h, m] = t.split(":").map(Number);
+  return h * 60 + m;
+}
+
+/** 580 → "09:40" */
+export function fromMinutes(n: number): string {
+  const h = Math.floor(n / 60);
+  const m = n % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}

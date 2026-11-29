@@ -1,0 +1,217 @@
+import Link from "next/link";
+import { Notice } from "@/components/Notice";
+import { SetupNotice } from "@/components/SetupNotice";
+import { adminConfigured, currentActor } from "@/lib/auth";
+import { load } from "@/lib/store/load";
+import {
+  addClasses,
+  addRooms,
+  deleteClass,
+  deleteRoom,
+  deleteTeacher,
+  renameRoom,
+  savePeriods,
+  setClassTeacher,
+} from "./actions";
+import { AdminLoginForm, ReissueButton, SetupForm, TeacherAdder } from "./forms";
+
+export const dynamic = "force-dynamic";
+
+function Card({ id, title, step, children }: { id: string; title: string; step?: number; children: React.ReactNode }) {
+  return (
+    <section id={id} className="scroll-mt-4 space-y-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+      <h2 className="text-lg font-bold">
+        {step && <span className="mr-2 text-sky-700">{step}.</span>}
+        {title}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+export default async function AdminPage({ searchParams }: { searchParams: Promise<{ notice?: string }> }) {
+  const sp = await searchParams;
+  const loaded = await load(async (store) => {
+    const [configured, actor] = await Promise.all([adminConfigured(), currentActor()]);
+    if (!configured || !actor.isAdmin) return { configured, isAdmin: false as const };
+    const [rooms, teachers, classes, periods, schedules] = await Promise.all([
+      store.listRooms(),
+      store.listTeachers(),
+      store.listClasses(),
+      store.listPeriods(),
+      store.listSchedules(),
+    ]);
+    return { configured, isAdmin: true as const, rooms, teachers, classes, periods, schedules };
+  });
+  if (!loaded.ok) return <SetupNotice problem={loaded.problem} />;
+  const d = loaded.data;
+
+  if (!d.configured) {
+    return (
+      <main className="mx-auto max-w-sm space-y-4">
+        <h1 className="text-2xl font-extrabold tracking-tight">처음 설정</h1>
+        <p className="text-sm text-slate-600">
+          관리자 코드를 먼저 정해요. 이 코드로 특별실, 교사, 반, 시간표를 관리하고, 어떤 예약이든 고칠 수 있어요.
+        </p>
+        <SetupForm />
+      </main>
+    );
+  }
+  if (!d.isAdmin) {
+    return (
+      <main className="mx-auto max-w-sm space-y-4">
+        <h1 className="text-2xl font-extrabold tracking-tight">관리</h1>
+        <Notice text={sp.notice} />
+        <AdminLoginForm />
+      </main>
+    );
+  }
+
+  const { rooms, teachers, classes, periods, schedules } = d;
+  const steps = [
+    { ok: rooms.length > 0, text: `특별실 ${rooms.length}개`, href: "#rooms" },
+    { ok: teachers.length > 0, text: `교사 ${teachers.length}명`, href: "#teachers" },
+    { ok: classes.length > 0, text: `반 ${classes.length}개`, href: "#classes" },
+    { ok: periods.length > 0, text: `교시 ${periods.length}개`, href: "#periods" },
+    { ok: schedules.length > 0, text: `시간표 ${schedules.length}칸`, href: "/admin/timetable" },
+  ];
+  const periodRows = Array.from({ length: 10 }, (_, i) => periods.find((p) => p.no === i + 1) ?? null);
+
+  return (
+    <main className="space-y-4">
+      <h1 className="text-2xl font-extrabold tracking-tight">관리</h1>
+      <Notice text={sp.notice} />
+
+      <ol className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+        {steps.map((s, i) => (
+          <li key={s.href}>
+            <a
+              href={s.href}
+              className={`block rounded-xl px-3 py-2 text-sm font-semibold ring-1 ${
+                s.ok ? "bg-emerald-50 text-emerald-800 ring-emerald-200" : "bg-white text-slate-600 ring-slate-200"
+              }`}
+            >
+              {s.ok ? "✓" : `${i + 1}.`} {s.text}
+            </a>
+          </li>
+        ))}
+      </ol>
+
+      <Card id="rooms" title="특별실" step={1}>
+        <ul className="divide-y divide-slate-100">
+          {rooms.map((r) => (
+            <li key={r.id} className="flex flex-wrap items-center gap-2 py-2">
+              <form action={renameRoom} className="flex flex-1 gap-2">
+                <input type="hidden" name="id" value={r.id} />
+                <input name="name" defaultValue={r.name} className="field py-1.5" aria-label="특별실 이름" />
+                <button className="btn-sm ring-1 ring-slate-200">저장</button>
+              </form>
+              <Link href={`/rooms/${r.id}?kiosk=1`} className="btn-sm text-sky-700 hover:bg-sky-50">
+                태블릿 화면
+              </Link>
+              <form action={deleteRoom}>
+                <input type="hidden" name="id" value={r.id} />
+                <button className="btn-sm text-rose-700 hover:bg-rose-50">삭제</button>
+              </form>
+            </li>
+          ))}
+        </ul>
+        <form action={addRooms} className="flex gap-2">
+          <input name="names" placeholder="새 특별실 (쉼표로 여러 개)" className="field" />
+          <button className="btn-primary shrink-0">추가</button>
+        </form>
+        <p className="text-xs text-slate-500">
+          &lsquo;태블릿 화면&rsquo; 주소를 특별실 앞 태블릿이나 특별실 PC 브라우저에 띄워 두면, 지나가던 선생님이 코드를 눌러 바로 쓸 수 있어요.
+        </p>
+      </Card>
+
+      <Card id="teachers" title="교사와 교사 코드" step={2}>
+        <p className="text-sm text-slate-600">
+          교사마다 6자리 코드가 생겨요. 선생님은 이 코드로 들어와 자기 예약만 고치거나 취소할 수 있어요.
+        </p>
+        <TeacherAdder />
+        <ul className="divide-y divide-slate-100">
+          {teachers.map((t) => (
+            <li key={t.id} className="flex flex-wrap items-center gap-2 py-2">
+              <span className="flex-1 font-semibold">{t.name}</span>
+              <ReissueButton id={t.id} name={t.name} />
+              <form action={deleteTeacher}>
+                <input type="hidden" name="id" value={t.id} />
+                <button className="btn-sm text-rose-700 hover:bg-rose-50">삭제</button>
+              </form>
+            </li>
+          ))}
+        </ul>
+      </Card>
+
+      <Card id="classes" title="반과 담임" step={3}>
+        <form action={addClasses} className="space-y-2">
+          <textarea
+            name="lines"
+            rows={4}
+            placeholder={"한 줄에 '반 담임' 순서로\n5-1 김민지\n5-2 박서준\n중1-1 이하은"}
+            className="field"
+          />
+          <button className="btn-primary">반 추가</button>
+        </form>
+        <ul className="divide-y divide-slate-100">
+          {classes.map((c) => (
+            <li key={c.id} className="flex flex-wrap items-center gap-2 py-2">
+              <span className="w-20 font-bold">{c.name}</span>
+              <form action={setClassTeacher} className="flex flex-1 gap-2">
+                <input type="hidden" name="id" value={c.id} />
+                <select name="teacherId" defaultValue={c.teacherId ?? ""} className="field py-1.5" aria-label={`${c.name} 담임`}>
+                  <option value="">담임 없음</option>
+                  {teachers.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+                <button className="btn-sm ring-1 ring-slate-200">저장</button>
+              </form>
+              <Link href={`/admin/timetable?class=${c.id}`} className="btn-sm text-sky-700 hover:bg-sky-50">
+                시간표
+              </Link>
+              <form action={deleteClass}>
+                <input type="hidden" name="id" value={c.id} />
+                <button className="btn-sm text-rose-700 hover:bg-rose-50">삭제</button>
+              </form>
+            </li>
+          ))}
+        </ul>
+        {classes.some((c) => !c.teacherId) && (
+          <p className="text-xs text-amber-700">
+            담임이 없는 반: {classes.filter((c) => !c.teacherId).map((c) => c.name).join(", ")} · 담임이 있어야 그 반 시간표 예약을 선생님이 직접 취소할 수 있어요.
+          </p>
+        )}
+      </Card>
+
+      <Card id="periods" title="교시 시간" step={4}>
+        <form action={savePeriods} className="space-y-2">
+          <div className="grid grid-cols-[3.5rem_1fr_1fr] items-center gap-2 text-sm">
+            {periodRows.map((p, i) => (
+              <div key={i} className="contents">
+                <span className="font-semibold">{i + 1}교시</span>
+                <input type="time" name={`start${i + 1}`} defaultValue={p?.startTime ?? ""} className="field py-1.5" aria-label={`${i + 1}교시 시작`} />
+                <input type="time" name={`end${i + 1}`} defaultValue={p?.endTime ?? ""} className="field py-1.5" aria-label={`${i + 1}교시 끝`} />
+              </div>
+            ))}
+          </div>
+          <p className="text-xs text-slate-500">안 쓰는 교시는 비워 두세요. 초·중 시간이 다르면 많이 쓰는 쪽에 맞추고, 다른 시간은 시간표에서 따로 정해요.</p>
+          <button className="btn-primary">교시 저장</button>
+        </form>
+      </Card>
+
+      <Card id="timetable" title="반별 시간표" step={5}>
+        <p className="text-sm text-slate-600">
+          반마다 매주 쓰는 특별실 시간을 정해 두면 매주 자동으로 예약돼요. 그 시간이 되면 따로 누르지 않아도 &lsquo;사용 중&rsquo;으로 보이고,
+          안 쓰는 날만 담임이 &lsquo;안 써요&rsquo;를 누르면 다른 선생님이 쓸 수 있어요.
+        </p>
+        <Link href="/admin/timetable" className="btn-primary">
+          시간표 배정하기 →
+        </Link>
+      </Card>
+    </main>
+  );
+}

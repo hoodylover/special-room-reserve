@@ -1,24 +1,90 @@
-import type { Reservation, ReservationInput, Room, StatusAction } from "../types";
+import type {
+  Period,
+  Reservation,
+  ReservationInput,
+  ReservationPatch,
+  Room,
+  Schedule,
+  ScheduleInput,
+  SchoolClass,
+  StatusAction,
+  Teacher,
+} from "../types";
 
 export interface Store {
+  // 특별실
   listRooms(): Promise<Room[]>;
+  createRoom(name: string): Promise<Room>;
+  renameRoom(id: number, name: string): Promise<void>;
+  deleteRoom(id: number): Promise<void>;
+
+  // 교사 (코드는 해시)
+  listTeachers(): Promise<Teacher[]>;
+  createTeacher(name: string, codeHash: string): Promise<Teacher>;
+  updateTeacher(id: number, patch: { name?: string; codeHash?: string }): Promise<void>;
+  deleteTeacher(id: number): Promise<void>;
+  findTeacherByCodeHash(codeHash: string): Promise<Teacher | null>;
+
+  // 반
+  listClasses(): Promise<SchoolClass[]>;
+  createClass(name: string, teacherId: number | null): Promise<SchoolClass>;
+  updateClass(id: number, patch: { name?: string; teacherId?: number | null }): Promise<void>;
+  deleteClass(id: number): Promise<void>;
+
+  // 교시
+  listPeriods(): Promise<Period[]>;
+  savePeriods(periods: Period[]): Promise<void>;
+
+  // 시간표
+  listSchedules(): Promise<Schedule[]>;
+  createSchedule(input: ScheduleInput): Promise<Schedule>;
+  deleteSchedule(id: number): Promise<void>;
+
+  // 예약
   listReservations(date: string): Promise<Reservation[]>;
+  listReservationsBetween(from: string, to: string): Promise<Reservation[]>;
   getReservation(id: number): Promise<Reservation | null>;
-  /** 같은 특별실·시간 겹침이면 ConflictError */
+  /** 같은 특별실·시간 겹침이면 ConflictError, 같은 시간표·날짜가 이미 있으면 DuplicateError */
   createReservation(input: ReservationInput): Promise<Reservation>;
   updateReservation(id: number, input: ReservationInput): Promise<Reservation>;
+  /** 일부 칸만 고친다. onlyIfStatusIn이 있으면 현재 상태가 그중 하나일 때만 (동시 클릭 대비). 못 바꾸면 null */
+  updateReservationFields(
+    id: number,
+    patch: ReservationPatch,
+    onlyIfStatusIn?: Reservation["status"][],
+  ): Promise<Reservation | null>;
   deleteReservation(id: number): Promise<void>;
+  /** 시간표 삭제 시 오늘 이후 아직 쓰지 않은 예약 정리 */
+  deleteFutureScheduled(scheduleId: number, fromDate: string): Promise<void>;
   /** 상태 변경. 현재 상태에서 할 수 없는 변경이면 StateError */
   changeStatus(id: number, action: StatusAction): Promise<Reservation>;
+
+  // 설정 (관리자 코드 해시 등)
+  getSetting(key: string): Promise<string | null>;
+  setSetting(key: string, value: string): Promise<void>;
 }
 
 export const DEFAULT_ROOMS = ["체육관", "시청각실", "컴퓨터실", "과학실", "음악실", "놀이실"];
 
-/** 상태 전이 규칙: 예약됨 → 사용 중 → 사용 완료, 예약됨 → 미사용 */
-export const TRANSITIONS: Record<StatusAction, { from: Reservation["status"]; to: Reservation["status"] }> = {
-  start: { from: "reserved", to: "in_use" },
-  unused: { from: "reserved", to: "unused" },
-  end: { from: "in_use", to: "done" },
+export const DEFAULT_PERIODS: Period[] = [
+  { no: 1, label: "1교시", startTime: "09:00", endTime: "09:40" },
+  { no: 2, label: "2교시", startTime: "09:50", endTime: "10:30" },
+  { no: 3, label: "3교시", startTime: "10:40", endTime: "11:20" },
+  { no: 4, label: "4교시", startTime: "11:30", endTime: "12:10" },
+  { no: 5, label: "5교시", startTime: "13:00", endTime: "13:40" },
+  { no: 6, label: "6교시", startTime: "13:50", endTime: "14:30" },
+  { no: 7, label: "7교시", startTime: "14:40", endTime: "15:20" },
+];
+
+/**
+ * 상태 전이 규칙.
+ * 예약 시간 안의 '예약됨'은 화면에서 자동으로 '사용 중'으로 보이므로,
+ * 종료·미사용은 예약됨/사용 중 어느 쪽에서도 누를 수 있다.
+ */
+export const TRANSITIONS: Record<StatusAction, { from: Reservation["status"][]; to: Reservation["status"] }> = {
+  start: { from: ["reserved"], to: "in_use" },
+  unused: { from: ["reserved", "in_use"], to: "unused" },
+  end: { from: ["reserved", "in_use"], to: "done" },
 };
 
 /**
@@ -26,3 +92,13 @@ export const TRANSITIONS: Record<StatusAction, { from: Reservation["status"]; to
  * 다른 교사가 같은 시간(남은 시간)을 새로 예약할 수 있다.
  */
 export const BLOCKING: Reservation["status"][] = ["reserved", "in_use"];
+
+export function statusPatchFor(action: StatusAction, nowIso: string): ReservationPatch {
+  const patch: ReservationPatch = { status: TRANSITIONS[action].to };
+  if (action === "start") {
+    patch.actualStartAt = nowIso;
+    patch.confirmedAt = nowIso;
+  }
+  if (action === "end") patch.actualEndAt = nowIso;
+  return patch;
+}

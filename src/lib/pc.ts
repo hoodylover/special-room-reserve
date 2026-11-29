@@ -1,4 +1,5 @@
 import "server-only";
+import { ensureScheduled } from "./schedule";
 import { getStore } from "./store";
 import { nowTimeInSeoul, todayInSeoul } from "./time";
 import { NotFoundError, StateError, type Reservation, type Room, type StatusAction } from "./types";
@@ -47,6 +48,8 @@ async function loadRoom(roomId: number) {
   const room = rooms.find((r) => r.id === roomId);
   if (!room) throw new NotFoundError("특별실을 찾을 수 없어요. 특별실 번호를 확인해 주세요.");
   const date = todayInSeoul();
+  // 반별 시간표로 생기는 오늘 예약도 팝업 대상이 되도록 먼저 만든다
+  await ensureScheduled(date);
   const list = (await store.listReservations(date))
     .filter((r) => r.roomId === roomId)
     .sort((a, b) => a.startTime.localeCompare(b.startTime));
