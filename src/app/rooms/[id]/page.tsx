@@ -6,6 +6,7 @@ import { CodeForm } from "@/components/CodeForm";
 import { LiveRefresh } from "@/components/LiveRefresh";
 import { SetupNotice } from "@/components/SetupNotice";
 import { currentActor } from "@/lib/auth";
+import { checkPlan, getCheckinSettings, modeOf } from "@/lib/checkin";
 import { ensureScheduled } from "@/lib/schedule";
 import { roomNow, endOptionsForNow } from "@/lib/status";
 import { load } from "@/lib/store/load";
@@ -35,10 +36,16 @@ export default async function RoomScreen({
 
   const loaded = await load(async (store) => {
     await ensureScheduled(today);
-    return Promise.all([store.listRooms(), store.listReservations(today), store.listPeriods(), currentActor()]);
+    return Promise.all([
+      store.listRooms(),
+      store.listReservations(today),
+      store.listPeriods(),
+      currentActor(),
+      getCheckinSettings(),
+    ]);
   });
   if (!loaded.ok) return <SetupNotice problem={loaded.problem} />;
-  const [rooms, all, periods, actor] = loaded.data;
+  const [rooms, all, periods, actor, checkin] = loaded.data;
   const room = rooms.find((r) => r.id === roomId);
   if (!room) notFound();
 
@@ -90,7 +97,17 @@ export default async function RoomScreen({
                 </div>
               </>
             ) : (
-              <BusyPanel r={state.current} confirmed={state.confirmed} needCode={needCode} self={self} roomName={room.name} big={kiosk} />
+              <BusyPanel
+                r={state.current}
+                confirmed={state.confirmed}
+                needCode={needCode}
+                self={self}
+                roomName={room.name}
+                big={kiosk}
+                releaseAt={
+                  modeOf(checkin, roomId) === "phone" ? checkPlan(state.current, today, checkin.waitMinutes).releaseAt : null
+                }
+              />
             )}
           </div>
         </section>
@@ -146,6 +163,7 @@ function BusyPanel({
   self,
   roomName,
   big,
+  releaseAt,
 }: {
   r: Reservation;
   confirmed: boolean;
@@ -153,6 +171,8 @@ function BusyPanel({
   self: string;
   roomName: string;
   big: boolean;
+  /** 휴대폰 확인 방식이면 이 시각까지 대답이 없을 때 미사용 */
+  releaseAt: string | null;
 }) {
   const fields = { id: r.id, returnTo: self };
   const btn = `rounded-full px-6 py-3 text-lg font-bold active:scale-95 ${big ? "lg:px-8 lg:py-4 lg:text-2xl" : ""}`;
@@ -164,11 +184,16 @@ function BusyPanel({
         <p className={`opacity-90 ${big ? "text-lg lg:text-2xl" : "text-lg"}`}>
           {r.purpose} · {r.endTime}까지
         </p>
-        {!confirmed && (
-          <p className="mt-2 inline-block rounded-full bg-white/20 px-3 py-1 text-sm font-semibold">
-            배정된 시간이라 자동으로 사용 중이에요 · 안 쓰면 &lsquo;안 써요&rsquo;를 눌러 주세요
-          </p>
-        )}
+        {!confirmed &&
+          (releaseAt ? (
+            <p className="mt-2 inline-block rounded-2xl bg-white px-4 py-2 text-base font-bold text-rose-700">
+              실제 사용하십니까? {releaseAt}까지 &lsquo;쓰고 있어요&rsquo;를 누르지 않으면 미사용으로 바뀌어요
+            </p>
+          ) : (
+            <p className="mt-2 inline-block rounded-full bg-white/20 px-3 py-1 text-sm font-semibold">
+              배정된 시간이라 자동으로 사용 중이에요 · 안 쓰면 &lsquo;안 써요&rsquo;를 눌러 주세요
+            </p>
+          ))}
       </div>
       <div className="flex flex-wrap gap-3">
         {!confirmed && (

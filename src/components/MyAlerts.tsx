@@ -11,9 +11,15 @@ interface Item {
   start: string;
   end: string;
   status: "reserved" | "in_use";
+  /** 사용 확인 방식: pc(특별실 컴퓨터가 물음) · phone(이 휴대폰이 물음) · off */
+  mode: "pc" | "phone" | "off";
+  ask1: string;
+  ask2: string;
+  releaseAt: string;
 }
 
-type Kind = "check" | "ending";
+/** check2 = 휴대폰 방식에서 두 번째로 묻기 */
+type Kind = "check" | "check2" | "ending";
 interface Alert {
   item: Item;
   kind: Kind;
@@ -32,6 +38,26 @@ function addMin(t: string, d: number) {
   const [h, m] = t.split(":").map(Number);
   const n = h * 60 + m + d;
   return `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
+}
+
+/** 알림 띄우기: 서비스 워커가 있으면 그걸로(휴대폰), 없으면 페이지에서 */
+async function notify(title: string, body: string, tag: string) {
+  const options = { body, tag, icon: "/favicon.ico", requireInteraction: true } as NotificationOptions;
+  try {
+    const reg = "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration() : undefined;
+    if (reg) {
+      await reg.showNotification(title, { ...options, data: { url: location.href } });
+      return;
+    }
+    new Notification(title, options);
+  } catch {
+    // 알림이 막혀도 화면 배너는 보인다
+  }
+  try {
+    navigator.vibrate?.([200, 100, 200]);
+  } catch {
+    // 무시
+  }
 }
 
 function remember(key: string): boolean {
@@ -57,6 +83,8 @@ export function MyAlerts() {
 
   useEffect(() => {
     if (typeof Notification !== "undefined") setPerm(Notification.permission);
+    // 휴대폰(안드로이드 크롬 등)은 페이지에서 바로 알림을 못 띄워서 서비스 워커로 띄운다
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => undefined);
     const load = async () => {
       try {
         const res = await fetch("/api/me/today", { cache: "no-store" });
@@ -76,8 +104,15 @@ export function MyAlerts() {
 
   const alerts: Alert[] = [];
   for (const it of items) {
-    if (it.status === "reserved" && it.start <= now && now < addMin(it.start, 15) && now < it.end) {
-      alerts.push({ item: it, kind: "check" });
+    const checking =
+      it.status === "reserved" &&
+      now < it.end &&
+      (it.mode === "phone"
+        ? it.ask1 <= now && now < it.releaseAt
+        : // 특별실 컴퓨터가 묻는 곳은 휴대폰에서 따로 묻지 않음
+          it.mode !== "pc" && it.start <= now && now < addMin(it.start, 15));
+    if (checking) {
+      alerts.push({ item: it, kind: it.mode === "phone" && now >= it.ask2 ? "check2" : "check" });
     } else if (addMin(it.end, -5) <= now && now < it.end) {
       alerts.push({ item: it, kind: "ending" });
     }
@@ -89,14 +124,14 @@ export function MyAlerts() {
     for (const a of alerts) {
       if (!remember(`alert:${day}:${a.item.id}:${a.kind}`)) continue;
       const body =
-        a.kind === "check"
-          ? `${a.item.start}~${a.item.end} ${a.item.room} 시간이에요. 쓰지 않으면 '안 써요'를 눌러 주세요.`
-          : `${a.item.room} 사용이 ${a.item.end}에 끝나요. 일찍 끝났으면 '사용 종료'를 눌러 주세요.`;
-      try {
-        new Notification(a.kind === "check" ? "특별실 사용 확인" : "특별실 사용 곧 끝나요", { body, tag: `${a.item.id}:${a.kind}` });
-      } catch {
-        // 일부 모바일 브라우저는 페이지에서 바로 알림을 못 띄움
-      }
+        a.kind === "ending"
+          ? `${a.item.room} 사용이 ${a.item.end}에 끝나요. 일찍 끝났으면 '사용 종료'를 눌러 주세요.`
+          : a.item.mode === "phone"
+            ? `${a.item.start}~${a.item.end} ${a.item.room}, 실제 사용하십니까? ${a.item.releaseAt}까지 대답이 없으면 미사용으로 바뀌어요.`
+            : `${a.item.start}~${a.item.end} ${a.item.room} 시간이에요. 쓰지 않으면 '안 써요'를 눌러 주세요.`;
+      const title =
+        a.kind === "ending" ? "특별실 사용 곧 끝나요" : a.kind === "check2" ? "특별실 사용 확인 (다시 물어요)" : "특별실 사용 확인";
+      notify(title, body, `${a.item.id}:${a.kind}`);
     }
   });
 
@@ -118,11 +153,17 @@ export function MyAlerts() {
           className="flex flex-wrap items-center gap-2 rounded-2xl bg-amber-50 px-4 py-3 ring-1 ring-amber-300"
         >
           <p className="mr-auto text-sm font-semibold text-amber-900">
-            {kind === "check"
-              ? `🔔 지금 ${item.room} 시간이에요 (${item.start}~${item.end}). 쓰고 계신가요?`
-              : `⏰ ${item.room} 사용이 ${item.end}에 끝나요.`}
+            {kind === "ending"
+              ? `⏰ ${item.room} 사용이 ${item.end}에 끝나요.`
+              : `🔔 지금 ${item.room} 시간이에요 (${item.start}~${item.end}). ${item.mode === "phone" ? "실제 사용하십니까?" : "쓰고 계신가요?"}`}
+            {kind !== "ending" && item.mode === "phone" && (
+              <span className="mt-0.5 block text-xs font-medium text-amber-800">
+                {kind === "check2" ? "다시 묻는 중이에요. " : ""}
+                {item.releaseAt}까지 대답이 없으면 미사용으로 바뀌어 다른 선생님이 쓸 수 있어요.
+              </span>
+            )}
           </p>
-          {kind === "check" ? (
+          {kind !== "ending" ? (
             <>
               <ActionButton id={item.id} action="start" className="bg-emerald-600 text-white">
                 네, 쓰는 중

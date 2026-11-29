@@ -10,6 +10,7 @@ import {
   setAdminCode,
   signInAdmin,
 } from "@/lib/auth";
+import { CHECK_MODES, clampWait, saveCheckinSettings, type CheckMode } from "@/lib/checkin";
 import { forgetScheduled } from "@/lib/schedule";
 import { getStore } from "@/lib/store";
 import { isValidTime, todayInSeoul } from "@/lib/time";
@@ -340,4 +341,21 @@ export async function deleteSchedule(form: FormData) {
   await store.deleteSchedule(id);
   forgetScheduled();
   back(safeReturn(form.get("returnTo"), "/admin/timetable"), "시간표 칸을 비웠어요.");
+}
+
+// ───────────── 사용 확인 방식 (특별실 컴퓨터 / 휴대폰) ─────────────
+
+export async function saveCheckin(form: FormData) {
+  await requireAdmin();
+  const rooms: Record<string, CheckMode> = {};
+  for (const [k, v] of form.entries()) {
+    const m = /^mode:(\d+)$/.exec(k);
+    if (m && (CHECK_MODES as string[]).includes(String(v))) rooms[m[1]] = String(v) as CheckMode;
+  }
+  try {
+    await saveCheckinSettings({ waitMinutes: clampWait(Number(form.get("waitMinutes"))), rooms });
+  } catch (err) {
+    fail("/admin#checkin", errText(err));
+  }
+  back("/admin#checkin", "사용 확인 방식을 저장했어요.");
 }
