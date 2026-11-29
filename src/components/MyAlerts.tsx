@@ -1,5 +1,6 @@
 "use client";
 
+import { SubmitButton } from "@/components/SubmitButton";
 import { useEffect, useState } from "react";
 import { changeStatus } from "@/app/actions";
 
@@ -157,9 +158,9 @@ function ActionButton({
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="action" value={action} />
       <input type="hidden" name="returnTo" value={typeof window === "undefined" ? "/" : location.pathname + location.search} />
-      <button type="submit" className={`btn-sm ${className}`}>
+      <SubmitButton className={`btn-sm ${className}`} pendingText="처리 중" doneText={null}>
         {children}
-      </button>
+      </SubmitButton>
     </form>
   );
 }

@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { Notice } from "@/components/Notice";
 import { SetupNotice } from "@/components/SetupNotice";
 import { adminConfigured, currentActor } from "@/lib/auth";
 import { load } from "@/lib/store/load";
@@ -14,9 +13,18 @@ import {
   savePeriods,
   setClassTeacher,
 } from "./actions";
+import { SubmitButton } from "@/components/SubmitButton";
 import { AdminLoginForm, ReissueButton, SetupForm, TeacherAdder } from "./forms";
 
 export const dynamic = "force-dynamic";
+
+/* 목록 한 줄: [입력칸][저장] ··· [다른 버튼][삭제], 좁으면 오른쪽 버튼들이 아랫줄로 */
+const ROW = "flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5";
+const ROW_FORM = "flex min-w-[15rem] flex-1 items-center gap-2";
+const ROW_INPUT = "field h-9 min-w-0 flex-1 py-0";
+const ROW_ACTIONS = "ml-auto flex items-center gap-1";
+const SAVE = "btn-sm btn-outline min-w-[5.5rem]";
+const DEL = "btn-sm min-w-[4.5rem] text-rose-700 hover:bg-rose-50";
 
 function Card({ id, title, step, children }: { id: string; title: string; step?: number; children: React.ReactNode }) {
   return (
@@ -30,8 +38,7 @@ function Card({ id, title, step, children }: { id: string; title: string; step?:
   );
 }
 
-export default async function AdminPage({ searchParams }: { searchParams: Promise<{ notice?: string }> }) {
-  const sp = await searchParams;
+export default async function AdminPage() {
   const loaded = await load(async (store) => {
     const [configured, actor] = await Promise.all([adminConfigured(), currentActor()]);
     if (!configured || !actor.isAdmin) return { configured, isAdmin: false as const };
@@ -62,7 +69,6 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     return (
       <main className="mx-auto max-w-sm space-y-4">
         <h1 className="text-2xl font-extrabold tracking-tight">관리</h1>
-        <Notice text={sp.notice} />
         <AdminLoginForm />
       </main>
     );
@@ -81,7 +87,6 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   return (
     <main className="space-y-4">
       <h1 className="text-2xl font-extrabold tracking-tight">관리</h1>
-      <Notice text={sp.notice} />
 
       {schedules.length === 0 && (
         <Link href="/admin/import" className="block rounded-2xl bg-sky-700 p-4 text-white shadow-sm hover:bg-sky-800">
@@ -108,25 +113,32 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       <Card id="rooms" title="특별실" step={1}>
         <ul className="divide-y divide-slate-100">
           {rooms.map((r) => (
-            <li key={r.id} className="flex flex-wrap items-center gap-2 py-2">
-              <form action={renameRoom} className="flex flex-1 gap-2">
+            <li key={r.id} className={ROW}>
+              <form action={renameRoom} className={ROW_FORM}>
                 <input type="hidden" name="id" value={r.id} />
-                <input name="name" defaultValue={r.name} className="field py-1.5" aria-label="특별실 이름" />
-                <button className="btn-sm ring-1 ring-slate-200">저장</button>
+                <input name="name" defaultValue={r.name} className={ROW_INPUT} aria-label="특별실 이름" />
+                <SubmitButton className={SAVE}>저장</SubmitButton>
               </form>
-              <Link href={`/rooms/${r.id}?kiosk=1`} className="btn-sm text-sky-700 hover:bg-sky-50">
-                태블릿 화면
-              </Link>
-              <form action={deleteRoom}>
-                <input type="hidden" name="id" value={r.id} />
-                <button className="btn-sm text-rose-700 hover:bg-rose-50">삭제</button>
-              </form>
+              <div className={ROW_ACTIONS}>
+                {/* 새로 불러오기(전체 페이지)로 열어서 꾸밈 파일이 늘 새로 붙게 */}
+                <a href={`/rooms/${r.id}?kiosk=1`} className="btn-sm text-sky-700 hover:bg-sky-50">
+                  태블릿 화면
+                </a>
+                <form action={deleteRoom}>
+                  <input type="hidden" name="id" value={r.id} />
+                  <SubmitButton className={DEL} pendingText="삭제 중" doneText={null}>
+                    삭제
+                  </SubmitButton>
+                </form>
+              </div>
             </li>
           ))}
         </ul>
-        <form action={addRooms} className="flex gap-2">
+        <form action={addRooms} className="flex items-center gap-2">
           <input name="names" placeholder="새 특별실 (쉼표로 여러 개)" className="field" />
-          <button className="btn-primary shrink-0">추가</button>
+          <SubmitButton className="btn-primary min-w-20" pendingText="추가 중" doneText="추가됨">
+            추가
+          </SubmitButton>
         </form>
         <p className="text-xs text-slate-500">
           &lsquo;태블릿 화면&rsquo; 주소를 특별실 앞 태블릿이나 특별실 PC 브라우저에 띄워 두면, 지나가던 선생님이 코드를 눌러 바로 쓸 수 있어요.
@@ -144,17 +156,21 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         <TeacherAdder />
         <ul className="divide-y divide-slate-100">
           {teachers.map((t) => (
-            <li key={t.id} className="flex flex-wrap items-center gap-2 py-2">
-              <form action={renameTeacher} className="flex min-w-48 flex-1 gap-2">
+            <li key={t.id} className={ROW}>
+              <form action={renameTeacher} className={ROW_FORM}>
                 <input type="hidden" name="id" value={t.id} />
-                <input name="name" defaultValue={t.name} maxLength={40} className="field py-1.5" aria-label="교사 이름" />
-                <button className="btn-sm ring-1 ring-slate-200">저장</button>
+                <input name="name" defaultValue={t.name} maxLength={40} className={ROW_INPUT} aria-label="교사 이름" />
+                <SubmitButton className={SAVE}>저장</SubmitButton>
               </form>
-              <ReissueButton id={t.id} name={t.name} />
-              <form action={deleteTeacher}>
-                <input type="hidden" name="id" value={t.id} />
-                <button className="btn-sm text-rose-700 hover:bg-rose-50">삭제</button>
-              </form>
+              <div className={ROW_ACTIONS}>
+                <ReissueButton id={t.id} name={t.name} />
+                <form action={deleteTeacher}>
+                  <input type="hidden" name="id" value={t.id} />
+                  <SubmitButton className={DEL} pendingText="삭제 중" doneText={null}>
+                    삭제
+                  </SubmitButton>
+                </form>
+              </div>
             </li>
           ))}
         </ul>
@@ -168,15 +184,17 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             placeholder={"한 줄에 '반 담임' 순서로\n5-1 김민지\n5-2 박서준\n중1-1 이하은"}
             className="field"
           />
-          <button className="btn-primary">반 추가</button>
+          <SubmitButton className="btn-primary" pendingText="추가 중" doneText="추가됨">
+            반 추가
+          </SubmitButton>
         </form>
         <ul className="divide-y divide-slate-100">
           {classes.map((c) => (
-            <li key={c.id} className="flex flex-wrap items-center gap-2 py-2">
-              <span className="w-20 font-bold">{c.name}</span>
-              <form action={setClassTeacher} className="flex flex-1 gap-2">
+            <li key={c.id} className={ROW}>
+              <form action={setClassTeacher} className={ROW_FORM}>
+                <span className="w-16 shrink-0 font-bold">{c.name}</span>
                 <input type="hidden" name="id" value={c.id} />
-                <select name="teacherId" defaultValue={c.teacherId ?? ""} className="field py-1.5" aria-label={`${c.name} 담임`}>
+                <select name="teacherId" defaultValue={c.teacherId ?? ""} className={ROW_INPUT} aria-label={`${c.name} 담임`}>
                   <option value="">담임 없음</option>
                   {teachers.map((t) => (
                     <option key={t.id} value={t.id}>
@@ -184,15 +202,19 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                     </option>
                   ))}
                 </select>
-                <button className="btn-sm ring-1 ring-slate-200">저장</button>
+                <SubmitButton className={SAVE}>저장</SubmitButton>
               </form>
-              <Link href={`/admin/timetable?class=${c.id}`} className="btn-sm text-sky-700 hover:bg-sky-50">
-                시간표
-              </Link>
-              <form action={deleteClass}>
-                <input type="hidden" name="id" value={c.id} />
-                <button className="btn-sm text-rose-700 hover:bg-rose-50">삭제</button>
-              </form>
+              <div className={ROW_ACTIONS}>
+                <Link href={`/admin/timetable?class=${c.id}`} className="btn-sm text-sky-700 hover:bg-sky-50">
+                  시간표
+                </Link>
+                <form action={deleteClass}>
+                  <input type="hidden" name="id" value={c.id} />
+                  <SubmitButton className={DEL} pendingText="삭제 중" doneText={null}>
+                    삭제
+                  </SubmitButton>
+                </form>
+              </div>
             </li>
           ))}
         </ul>
@@ -215,7 +237,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             ))}
           </div>
           <p className="text-xs text-slate-500">안 쓰는 교시는 비워 두세요. 초·중 시간이 다르면 많이 쓰는 쪽에 맞추고, 다른 시간은 시간표에서 따로 정해요.</p>
-          <button className="btn-primary">교시 저장</button>
+          <SubmitButton className="btn-primary">교시 저장</SubmitButton>
         </form>
       </Card>
 

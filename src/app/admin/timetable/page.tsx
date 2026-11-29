@@ -1,3 +1,4 @@
+import { SubmitButton } from "@/components/SubmitButton";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Notice } from "@/components/Notice";
@@ -85,7 +86,6 @@ export default async function TimetablePage({
           </Link>
         </div>
       </div>
-      <Notice text={sp.notice} />
 
       {(classes.length === 0 || periods.length === 0) && schedules.length === 0 && (
         <Notice text="시간표 파일을 올리면 특별실·반·교사가 한 번에 만들어져요. 위의 '파일로 세팅'을 눌러 주세요." />
@@ -175,7 +175,9 @@ export default async function TimetablePage({
                             <form action={deleteSchedule}>
                               <input type="hidden" name="id" value={s.id} />
                               <input type="hidden" name="returnTo" value={selfPath} />
-                              <button className="text-[11px] font-semibold text-rose-600 hover:underline">비우기</button>
+                              <SubmitButton className="inline-flex items-center text-[11px] font-semibold text-rose-600 hover:underline" pendingText="…" doneText={null}>
+                                비우기
+                              </SubmitButton>
                             </form>
                           </div>
                         );
@@ -265,7 +267,9 @@ export default async function TimetablePage({
           과목·활동 (선택)
           <input name="note" maxLength={40} placeholder="예: 과학, 체육, 영어" className="field" />
         </label>
-        <button className="btn-primary w-full">배정하기 (매주 반복)</button>
+        <SubmitButton className="btn-primary w-full" pendingText="배정하는 중" doneText="배정됨">
+          배정하기 (매주 반복)
+        </SubmitButton>
       </form>
     </main>
   );

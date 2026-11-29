@@ -1,5 +1,6 @@
 "use client";
 
+import { SubmitButton } from "@/components/SubmitButton";
 import { useActionState } from "react";
 import { login } from "@/app/actions";
 
@@ -20,9 +21,9 @@ export function LoginForm({ next }: { next: string }) {
         aria-invalid={!!state.error}
       />
       {state.error && <p className="text-sm font-medium text-rose-600">{state.error}</p>}
-      <button type="submit" className="btn-primary w-full" disabled={pending}>
-        {pending ? "확인 중…" : "들어가기"}
-      </button>
+      <SubmitButton className="btn-primary w-full" pendingText="확인 중" doneText={null} disabled={pending}>
+        들어가기
+      </SubmitButton>
     </form>
   );
 }

@@ -11,7 +11,7 @@ function fmt() {
   };
 }
 
-export function Clock({ initialDate, initialTime }: { initialDate: string; initialTime: string }) {
+export function Clock({ initialDate, initialTime, big = false }: { initialDate: string; initialTime: string; big?: boolean }) {
   const [v, setV] = useState({ date: initialDate, time: initialTime });
   useEffect(() => {
     setV(fmt());
@@ -20,8 +20,8 @@ export function Clock({ initialDate, initialTime }: { initialDate: string; initi
   }, []);
   return (
     <div className="text-right">
-      <p className="text-sm font-semibold opacity-90">{v.date}</p>
-      <p className="text-4xl font-extrabold tabular-nums">{v.time}</p>
+      <p className={`font-semibold opacity-90 ${big ? "text-sm lg:text-lg" : "text-sm"}`}>{v.date}</p>
+      <p className={`font-extrabold tabular-nums ${big ? "text-4xl lg:text-6xl" : "text-4xl"}`}>{v.time}</p>
     </div>
   );
 }

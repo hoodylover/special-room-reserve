@@ -1,8 +1,8 @@
 "use client";
 
+import { SubmitButton } from "@/components/SubmitButton";
 import Link from "next/link";
 import { useActionState } from "react";
-import { useFormStatus } from "react-dom";
 import { saveReservation, type FormState } from "@/app/actions";
 import { PURPOSE_MAX } from "@/lib/validation";
 import type { Room } from "@/lib/types";
@@ -17,12 +17,11 @@ export interface FormDefaults {
   roleLabel?: string;
 }
 
-function SubmitButton() {
-  const { pending } = useFormStatus();
+function SaveButton() {
   return (
-    <button type="submit" className="btn-primary flex-1" disabled={pending}>
-      {pending ? "저장 중…" : "저장"}
-    </button>
+    <SubmitButton className="btn-primary flex-1" doneText={null}>
+      저장
+    </SubmitButton>
   );
 }
 
@@ -150,7 +149,7 @@ export function ReservationForm({
         <Link href={cancelHref} className="btn-secondary flex-1">
           취소
         </Link>
-        <SubmitButton />
+        <SaveButton />
       </div>
     </form>
   );
