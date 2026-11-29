@@ -93,6 +93,7 @@ async function load(): Promise<Db> {
 
 async function save(db: Db) {
   await fs.mkdir(path.dirname(DB_PATH), { recursive: true });
+  // 읽는 도중 반쯤 쓴 파일을 보지 않도록 임시 파일에 쓰고 바꿔치기
   const tmp = `${DB_PATH}.${process.pid}.tmp`;
   await fs.writeFile(tmp, JSON.stringify(db, null, 2));
   await fs.rename(tmp, DB_PATH);

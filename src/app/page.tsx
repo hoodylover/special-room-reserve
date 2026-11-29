@@ -95,6 +95,13 @@ export default async function Home({
           />
         ))}
       </ul>
+
+      <p className="pt-2 text-center text-xs text-slate-500">
+        특별실 컴퓨터에서 수업 시작 때 사용 여부를 묻게 하려면{" "}
+        <Link href="/pc" className="font-semibold text-sky-700 underline">
+          특별실 PC 연결
+        </Link>
+      </p>
     </main>
   );
 }
