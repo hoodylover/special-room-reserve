@@ -31,8 +31,8 @@ export async function saveReservation(_prev: FormState, form: FormData): Promise
   if (!input) return { errors, values };
 
   const idRaw = String(form.get("id") ?? "");
-  const store = getStore();
   try {
+    const store = getStore();
     if (idRaw) await store.updateReservation(Number(idRaw), input);
     else await store.createReservation(input);
   } catch (err) {

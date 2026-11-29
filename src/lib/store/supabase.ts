@@ -54,7 +54,7 @@ const toReservation = (r: ReservationRow): Reservation => ({
 /** Postgres 오류를 앱 오류로 바꾼다. 23P01 = exclusion constraint(시간 겹침) */
 function raise(error: { code?: string; message: string }): never {
   if (error.code === "23P01") throw new ConflictError();
-  throw new Error(error.message);
+  throw Object.assign(new Error(error.message), { code: error.code });
 }
 
 export function createSupabaseStore(url: string, key: string): Store {

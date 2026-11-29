@@ -1,5 +1,6 @@
 import { ReservationForm } from "@/components/ReservationForm";
-import { getStore } from "@/lib/store";
+import { SetupNotice } from "@/components/SetupNotice";
+import { load } from "@/lib/store/load";
 import { isValidDate, todayInSeoul } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +12,9 @@ export default async function NewReservationPage({
 }) {
   const sp = await searchParams;
   const date = isValidDate(sp.date) ? sp.date : todayInSeoul();
-  const rooms = await getStore().listRooms();
+  const loaded = await load((store) => store.listRooms());
+  if (!loaded.ok) return <SetupNotice problem={loaded.problem} />;
+  const rooms = loaded.data;
   const roomId = rooms.some((r) => String(r.id) === sp.room) ? String(sp.room) : "";
 
   return (

@@ -3,7 +3,8 @@ import { changeStatus } from "./actions";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { DatePicker } from "@/components/DatePicker";
 import { StatusBadge } from "@/components/StatusBadge";
-import { getStore } from "@/lib/store";
+import { SetupNotice } from "@/components/SetupNotice";
+import { load } from "@/lib/store/load";
 import { formatClock, formatDateKo, isValidDate, nowTimeInSeoul, shiftDate, todayInSeoul } from "@/lib/time";
 import type { Reservation, Room } from "@/lib/types";
 
@@ -36,8 +37,16 @@ export default async function Home({
   const isToday = date === today;
   const now = nowTimeInSeoul();
 
-  const store = getStore();
-  const [rooms, reservations] = await Promise.all([store.listRooms(), store.listReservations(date)]);
+  const loaded = await load((store) => Promise.all([store.listRooms(), store.listReservations(date)]));
+  if (!loaded.ok) {
+    return (
+      <main className="space-y-4">
+        <h1 className="text-2xl font-extrabold tracking-tight">특별실 현황</h1>
+        <SetupNotice problem={loaded.problem} />
+      </main>
+    );
+  }
+  const [rooms, reservations] = loaded.data;
   const byRoom = new Map<number, Reservation[]>();
   for (const r of reservations) byRoom.set(r.roomId, [...(byRoom.get(r.roomId) ?? []), r]);
 

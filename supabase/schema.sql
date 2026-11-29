@@ -66,6 +66,10 @@ drop policy if exists "anyone can do anything" on public.reservations;
 create policy "anyone can do anything" on public.reservations
   for all to anon, authenticated using (true) with check (true);
 
+-- 새 Supabase 프로젝트는 새 테이블을 Data API에 자동으로 열지 않을 수 있어 권한을 직접 준다
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on public.rooms, public.reservations to anon, authenticated;
+
 -- 기본 특별실
 insert into public.rooms (name, created_by) values
   ('체육관', '초기 설정'),
