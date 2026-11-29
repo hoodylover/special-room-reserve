@@ -23,6 +23,12 @@ Supabase에서는 DB 제약(`exclude using gist`)으로도 막아서 동시에 �
 
 로그인이 없으므로 직책 표시는 입력한 문구일 뿐 신원 확인 정보가 아니에요. 학생 이름·학번·명단은 저장하지 않으며, 입력 화면에도 안내가 있어요.
 
+### 특별실 PC 사용 확인 팝업
+
+특별실 컴퓨터에 깔아 두면 수업(예약) 시간이 시작될 때 "실제 사용하십니까?" 창이 떠요. 5분씩 두 번 대답이 없거나 「아니요」를 누르면 **미사용**으로 바뀌어 다른 선생님이 바로 예약할 수 있어요.
+컴퓨터를 켜면 **사용 중**, 끄면 **사용 완료**로 바뀌어요. 설치 없이 브라우저 창을 켜 두는 방법도 있어요.
+설치·사용법: [`docs/pc-popup.md`](docs/pc-popup.md) (웹앱의 `/pc` 화면에서 설치 파일을 받아요)
+
 MVP 제외: 반복 예약, 알림, 이용 통계, 승인 절차, 파일 첨부, 사용자 계정.
 
 ## 기술 스택
@@ -48,6 +54,7 @@ Supabase 없이 바로 돌아가요. 특별실 6개가 자동으로 만들어져
 3. Vercel에서 이 저장소를 Import하고, Environment Variables에 다음을 넣어요.
    - `SUPABASE_URL`
    - `SUPABASE_ANON_KEY`
+   - (선택) `PC_AGENT_KEY`: 특별실 PC 팝업용 키. [`docs/pc-popup.md`](docs/pc-popup.md) 참고
 4. Deploy. 교사들에게 배포 주소를 공유하면 돼요.
 
 > 프리뷰 배포에는 Vercel Deployment Protection이 기본으로 걸려 있어 로그인한 사람만 볼 수 있어요. 교사들이 로그인 없이 보려면 프로덕션 도메인을 공유하거나 Settings → Deployment Protection에서 보호를 꺼 주세요.
