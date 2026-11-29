@@ -36,7 +36,23 @@ const SUBJECT_BAR = [
   "bg-indigo-500",
   "bg-cyan-500",
 ];
+const KNOWN_SUBJECT: [string, number][] = [
+  ["체육", 0],
+  ["과학", 2],
+  ["미술", 3],
+  ["실과", 3],
+  ["영어", 4],
+  ["놀이", 5],
+  ["음악", 6],
+  ["도서", 7],
+  ["수학", 8],
+  ["정보", 9],
+  ["컴퓨터", 9],
+  ["코딩", 9],
+];
 function colorIndex(text: string): number {
+  const known = KNOWN_SUBJECT.find(([k]) => text.includes(k));
+  if (known) return known[1];
   let h = 0;
   for (const ch of text) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return h % SUBJECT_COLORS.length;
@@ -149,7 +165,7 @@ export default async function NowPage({
 
       {/* 지금 몇 교시인지 크게 */}
       {isSchoolDay ? (
-        <section className={`grid gap-2 ${both ? "sm:grid-cols-2" : ""}`} aria-label="지금 교시">
+        <section className={`grid gap-2 ${both ? "grid-cols-2" : ""}`} aria-label="지금 교시">
           <NowBanner label={both ? "초등" : null} st={elemNow} now={now} tone="elem" afterNow={schoolOver ? afterToday.filter((s) => s.startTime <= now && now < s.endTime) : []} />
           {both && <NowBanner label="중등" st={midNow} now={now} tone="mid" afterNow={[]} />}
         </section>
@@ -272,7 +288,7 @@ export default async function NowPage({
           )}
 
           {lessons.length > 0 && (
-            <ul className="grid grid-cols-1 gap-2.5 min-[420px]:grid-cols-2 md:grid-cols-3">
+            <ul className="grid grid-cols-2 gap-2 sm:gap-2.5 md:grid-cols-3">
               {lessons.map((s) => (
                 <LessonCard key={s.id} s={s} ctx={ctx} />
               ))}
@@ -333,16 +349,18 @@ function NowBanner({
     <div className={`rounded-2xl px-4 py-3 text-white shadow-sm ${bg}`}>
       <div className="flex items-baseline justify-between gap-2">
         <p className="text-xs font-bold tracking-wide text-white/70">
-          {label ? `${label} · ` : ""}지금 {now}
+          {label ? `${label} · ` : ""}
+          <span className={label ? "hidden sm:inline" : ""}>지금 </span>
+          {now}
         </p>
         {p && (
-          <p className="text-sm font-semibold tabular-nums text-white/80">
+          <p className="hidden text-sm font-semibold tabular-nums text-white/80 min-[480px]:block">
             {p.startTime}–{p.endTime}
           </p>
         )}
       </div>
-      <p className="mt-0.5 text-3xl font-black tracking-tight">{big}</p>
-      <p className="text-sm font-semibold text-white/85">{sub}</p>
+      <p className="mt-0.5 text-2xl font-black tracking-tight sm:text-3xl">{big}</p>
+      <p className="text-xs font-semibold text-white/85 sm:text-sm">{sub}</p>
       {st.state === "in" && (
         <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/20" aria-hidden>
           <div className="h-full rounded-full bg-emerald-300" style={{ width: `${pct}%` }} />
@@ -362,9 +380,9 @@ function LessonCard({ s, ctx }: { s: Schedule; ctx: Ctx }) {
     <li className="relative overflow-hidden rounded-2xl bg-white p-3 pl-4 shadow-sm ring-1 ring-slate-200">
       <span className={`absolute inset-y-0 left-0 w-1.5 ${SUBJECT_BAR[ci]}`} aria-hidden />
       <div className="flex items-start justify-between gap-2">
-        <span className={`rounded-lg px-2.5 py-1 text-xl font-black leading-none ${gradeBadge(cls)}`}>{cls}</span>
+        <span className={`shrink-0 rounded-lg px-2 py-1 text-lg font-black leading-none sm:px-2.5 sm:text-xl ${gradeBadge(cls)}`}>{cls}</span>
         <span
-          className={`max-w-[55%] truncate rounded-full px-2.5 py-1 text-sm font-bold ${
+          className={`min-w-0 truncate rounded-full px-2 py-1 text-xs font-bold sm:px-2.5 sm:text-sm ${
             s.roomId ? "bg-violet-600 text-white" : "bg-emerald-100 text-emerald-800"
           }`}
           title={room}
@@ -373,8 +391,8 @@ function LessonCard({ s, ctx }: { s: Schedule; ctx: Ctx }) {
           {room}
         </span>
       </div>
-      <p className={`mt-2 inline-block rounded-lg px-2 py-0.5 text-lg font-extrabold ring-1 ring-inset ${SUBJECT_COLORS[ci]}`}>{subject}</p>
-      <p className="mt-1 truncate text-sm font-medium text-slate-600">{teacher ? `${teacher} 선생님` : "담임 선생님"}</p>
+      <p className={`mt-2 inline-block max-w-full truncate rounded-lg px-2 py-0.5 text-base font-extrabold sm:text-lg ring-1 ring-inset ${SUBJECT_COLORS[ci]}`}>{subject}</p>
+      <p className="mt-1 truncate text-xs font-medium text-slate-600 sm:text-sm">{teacher ? `${teacher} 선생님` : "담임 선생님"}</p>
     </li>
   );
 }
@@ -428,12 +446,18 @@ function DayGrid({
   return (
     <div className="space-y-3">
       <div className="overflow-x-auto rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
-        <table className="w-full border-collapse text-sm" style={{ minWidth: `${6 + cols.length * 7.5}rem` }}>
+        <table className="w-full table-fixed border-collapse text-sm" style={{ minWidth: `${6 + cols.length * 6.25}rem` }}>
+          <colgroup>
+            <col style={{ width: "6rem" }} />
+            {cols.map((c) => (
+              <col key={c.key} />
+            ))}
+          </colgroup>
           <thead>
             <tr className="bg-slate-50 text-xs text-slate-600">
               <th className="sticky left-0 z-10 w-24 bg-slate-50 px-2 py-2 text-left">{DAY_LABEL[day]}요일</th>
               {cols.map((c) => (
-                <th key={c.key} className="px-1.5 py-2 font-bold">
+                <th key={c.key} className="truncate px-1 py-2 font-bold">
                   {c.label}
                 </th>
               ))}

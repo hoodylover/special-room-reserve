@@ -126,12 +126,12 @@ export function MemoBoard({
                 <span className="mb-1 self-start rounded bg-white/70 px-1.5 py-0.5 text-[11px] font-bold text-slate-700">{roomName(m.roomId)}</span>
               )}
               <p className="whitespace-pre-wrap break-words text-sm font-medium leading-relaxed text-slate-800">{m.body}</p>
-              <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-slate-500">
-                <span className="truncate">
+              <div className="mt-auto flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 pt-2 text-[11px] text-slate-500">
+                <span>
                   {m.author || "선생님"} · {when(m.createdAt)}
                 </span>
                 {canEdit(m) && (
-                  <span className="flex shrink-0 gap-1">
+                  <span className="ml-auto flex shrink-0 gap-1">
                     <form action={togglePinMemo}>
                       <input type="hidden" name="id" value={m.id} />
                       <input type="hidden" name="returnTo" value={returnTo} />

@@ -78,11 +78,13 @@ export function SharedRooms({
               </div>
 
               {/* 시간 막대 */}
-              <div className="relative h-11 overflow-hidden rounded-lg bg-slate-50 ring-1 ring-inset ring-slate-200">
+              <div
+                className={`relative overflow-hidden rounded-lg bg-slate-50 ring-1 ring-inset ring-slate-200 ${middle.length ? "h-16" : "h-12"}`}
+              >
                 {periods.map((p) => (
                   <span
                     key={`e${p.no}`}
-                    className="absolute top-0 h-1/2 border-x border-white bg-sky-100/70 text-center text-[9px] font-bold leading-[1.1rem] text-sky-700/70"
+                    className="absolute top-0 h-4 border-x-2 border-slate-50 bg-sky-200 text-center text-[10px] font-bold leading-4 text-sky-800"
                     style={{ left: pos(p.startTime), width: width(p.startTime, p.endTime) }}
                     title={`${middle.length ? "초등 " : ""}${p.label} ${p.startTime}–${p.endTime}`}
                   >
@@ -92,7 +94,7 @@ export function SharedRooms({
                 {middle.map((p) => (
                   <span
                     key={`m${p.no}`}
-                    className="absolute bottom-0 h-1/2 border-x border-white bg-indigo-100/70 text-center text-[9px] font-bold leading-[1.1rem] text-indigo-700/70"
+                    className="absolute top-4 h-4 border-x-2 border-slate-50 bg-indigo-200 text-center text-[10px] font-bold leading-4 text-indigo-800"
                     style={{ left: pos(p.startTime), width: width(p.startTime, p.endTime) }}
                     title={`중등 ${p.label} ${p.startTime}–${p.endTime}`}
                   >
@@ -102,7 +104,9 @@ export function SharedRooms({
                 {list.map((r) => (
                   <span
                     key={r.id}
-                    className={`absolute inset-y-1 flex items-center overflow-hidden rounded-md px-1 text-[10px] font-bold text-white shadow-sm ${
+                    className={`absolute bottom-1 flex items-center overflow-hidden rounded-md px-1 text-[11px] font-bold text-white shadow-sm ${
+                      middle.length ? "top-9" : "top-5"
+                    } ${
                       r.status === "done" ? "bg-slate-400" : r.source === "timetable" && r.roleLabel.startsWith("방과후") ? "bg-orange-500" : "bg-rose-500"
                     }`}
                     style={{ left: pos(r.startTime), width: width(r.startTime, r.endTime) }}
