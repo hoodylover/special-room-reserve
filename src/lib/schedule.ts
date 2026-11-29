@@ -1,4 +1,5 @@
 import "server-only";
+import { releaseNoResponse } from "./checkin";
 import { getStore } from "./store";
 import { isRoomLesson } from "./store/types";
 import { todayInSeoul, weekdayOf } from "./time";
@@ -17,7 +18,20 @@ export function forgetScheduled() {
  * 오늘 이전 날짜는 만들지 않는다.
  */
 export async function ensureScheduled(date: string): Promise<void> {
-  if (date < todayInSeoul()) return;
+  const today = todayInSeoul();
+  if (date < today) return;
+  await createScheduled(date);
+  // 휴대폰 확인 방식 특별실: 두 번 물어도 대답이 없으면 미사용으로 (20초에 한 번만 확인)
+  if (date === today) {
+    try {
+      await releaseNoResponse();
+    } catch (err) {
+      console.error(err);
+    }
+  }
+}
+
+async function createScheduled(date: string): Promise<void> {
   const last = done.get(date);
   if (last && Date.now() - last < TTL_MS) return;
 

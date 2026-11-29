@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { SetupNotice } from "@/components/SetupNotice";
 import { adminConfigured, currentActor } from "@/lib/auth";
+import { CHECK_MODE_LABEL, CHECK_MODES, getCheckinSettings, modeOf } from "@/lib/checkin";
 import { load } from "@/lib/store/load";
 import {
   addClasses,
@@ -10,6 +11,7 @@ import {
   deleteTeacher,
   renameTeacher,
   renameRoom,
+  saveCheckin,
   savePeriods,
   setClassTeacher,
 } from "./actions";
@@ -42,14 +44,15 @@ export default async function AdminPage() {
   const loaded = await load(async (store) => {
     const [configured, actor] = await Promise.all([adminConfigured(), currentActor()]);
     if (!configured || !actor.isAdmin) return { configured, isAdmin: false as const };
-    const [rooms, teachers, classes, periods, schedules] = await Promise.all([
+    const [rooms, teachers, classes, periods, schedules, checkin] = await Promise.all([
       store.listRooms(),
       store.listTeachers(),
       store.listClasses(),
       store.listPeriods(),
       store.listSchedules(),
+      getCheckinSettings(),
     ]);
-    return { configured, isAdmin: true as const, rooms, teachers, classes, periods, schedules };
+    return { configured, isAdmin: true as const, rooms, teachers, classes, periods, schedules, checkin };
   });
   if (!loaded.ok) return <SetupNotice problem={loaded.problem} />;
   const d = loaded.data;
@@ -74,7 +77,7 @@ export default async function AdminPage() {
     );
   }
 
-  const { rooms, teachers, classes, periods, schedules } = d;
+  const { rooms, teachers, classes, periods, schedules, checkin } = d;
   const steps = [
     { ok: rooms.length > 0, text: `특별실 ${rooms.length}개`, href: "#rooms" },
     { ok: teachers.length > 0, text: `교사 ${teachers.length}명`, href: "#teachers" },
@@ -238,6 +241,62 @@ export default async function AdminPage() {
           </div>
           <p className="text-xs text-slate-500">안 쓰는 교시는 비워 두세요. 초·중 시간이 다르면 많이 쓰는 쪽에 맞추고, 다른 시간은 시간표에서 따로 정해요.</p>
           <SubmitButton className="btn-primary">교시 저장</SubmitButton>
+        </form>
+      </Card>
+
+      <Card id="checkin" title="사용 확인 방식 (실제 사용하십니까?)">
+        <p className="text-sm text-slate-600">
+          수업이 시작되면 실제로 쓰는지 물어요. 두 번 물어도 대답이 없으면 미사용으로 바뀌어 다른 선생님이 바로 예약할 수 있어요.
+          특별실마다 어디로 물을지 골라 주세요.
+        </p>
+        <ul className="space-y-1 text-xs text-slate-500">
+          <li>
+            <b className="text-slate-700">특별실 컴퓨터</b>: 컴퓨터가 있는 특별실. <Link href="/pc" className="text-sky-700 underline">특별실 PC 연결</Link>에서 그 컴퓨터에 프로그램을 깔아요. 컴퓨터를 켜면 사용 중, 끄면 사용 완료.
+          </li>
+          <li>
+            <b className="text-slate-700">휴대폰</b>: 컴퓨터가 없는 특별실. 예약한 선생님 휴대폰(웹앱)에 알림이 가고, 문 앞 QR을 찍어서도 대답할 수 있어요. 대답이 없으면 서버가 미사용으로 바꿔요.
+          </li>
+          <li>
+            <b className="text-slate-700">묻지 않음</b>: 예전처럼 시간이 되면 자동으로 사용 중으로 보여요.
+          </li>
+        </ul>
+        <form action={saveCheckin} className="space-y-3">
+          <ul className="divide-y divide-slate-100">
+            {rooms.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <span className="font-semibold">{r.name}</span>
+                <span className="flex gap-1" role="radiogroup" aria-label={`${r.name} 확인 방식`}>
+                  {CHECK_MODES.map((m) => (
+                    <label
+                      key={m}
+                      className="cursor-pointer rounded-lg px-2.5 py-1.5 text-sm font-semibold text-slate-600 ring-1 ring-slate-200 has-[:checked]:bg-sky-700 has-[:checked]:text-white has-[:checked]:ring-sky-700"
+                    >
+                      <input type="radio" name={`mode:${r.id}`} value={m} defaultChecked={modeOf(checkin, r.id) === m} className="sr-only" />
+                      {CHECK_MODE_LABEL[m]}
+                    </label>
+                  ))}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <label className="flex flex-wrap items-center gap-2 text-sm">
+            다시 묻기까지
+            <input
+              type="number"
+              name="waitMinutes"
+              min={1}
+              max={30}
+              defaultValue={checkin.waitMinutes}
+              className="field h-9 w-20 py-0"
+            />
+            분 (두 번째도 대답이 없으면 그만큼 뒤에 미사용)
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <SubmitButton className="btn-primary">확인 방식 저장</SubmitButton>
+            <a href="/admin/qr" className="btn-secondary">
+              문 앞 QR 인쇄
+            </a>
+          </div>
         </form>
       </Card>
 
