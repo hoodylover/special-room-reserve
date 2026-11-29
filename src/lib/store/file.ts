@@ -10,9 +10,10 @@ import {
   type Reservation,
   type Room,
   type Schedule,
+  type ScheduleInput,
   type SchoolClass,
 } from "../types";
-import { BLOCKING, DEFAULT_PERIODS, DEFAULT_ROOMS, TRANSITIONS, statusPatchFor, type Store } from "./types";
+import { BLOCKING, DEFAULT_PERIODS, DEFAULT_ROOMS, TRANSITIONS, isRoomLesson, statusPatchFor, type Store } from "./types";
 
 /**
  * 로컬 개발용 저장소. Supabase 환경변수가 없을 때만 쓰인다.
@@ -85,10 +86,23 @@ async function load(): Promise<Db> {
   db.teachers ??= [];
   db.classes ??= [];
   db.periods ??= DEFAULT_PERIODS;
-  db.schedules ??= [];
+  db.schedules = (db.schedules ?? []).map((x) => ({ ...x, target: x.target ?? "", place: x.place ?? "" }));
   db.settings ??= {};
   db.reservations = db.reservations.map((r) => ({ ...RES_DEFAULTS, ...r }));
   return db;
+}
+
+function assertNoScheduleClash(db: Db, input: ScheduleInput, ignoreId?: number) {
+  if (!isRoomLesson(input)) return;
+  const clash = db.schedules.find(
+    (s) =>
+      s.id !== ignoreId &&
+      isRoomLesson(s) &&
+      s.roomId === input.roomId &&
+      s.weekday === input.weekday &&
+      overlaps(s.startTime, s.endTime, input.startTime, input.endTime),
+  );
+  if (clash) throw new ConflictError("같은 특별실·요일에 시간이 겹치는 시간표가 있어요.");
 }
 
 async function save(db: Db) {
@@ -237,16 +251,33 @@ export const fileStore: Store = {
   },
   createSchedule(input) {
     return mutate((db) => {
-      const clash = db.schedules.find(
-        (s) =>
-          s.roomId === input.roomId &&
-          s.weekday === input.weekday &&
-          overlaps(s.startTime, s.endTime, input.startTime, input.endTime),
-      );
-      if (clash) throw new ConflictError("같은 특별실·요일에 시간이 겹치는 시간표가 있어요.");
+      assertNoScheduleClash(db, input);
       const row = { id: ++db.seq.schedule, ...input };
       db.schedules.push(row);
       return row;
+    });
+  },
+  createSchedules(inputs) {
+    return mutate((db) => {
+      for (const input of inputs) db.schedules.push({ id: ++db.seq.schedule, ...input });
+      return inputs.length;
+    });
+  },
+  updateSchedule(id, input) {
+    return mutate((db) => {
+      const row = db.schedules.find((s) => s.id === id);
+      if (!row) throw new NotFoundError("시간표 칸을 찾을 수 없어요.");
+      assertNoScheduleClash(db, input, id);
+      Object.assign(row, input);
+    });
+  },
+  clearSchedules(fromDate) {
+    return mutate((db) => {
+      db.reservations = db.reservations.filter(
+        (r) => !(r.scheduleId && r.useDate >= fromDate && r.status === "reserved"),
+      );
+      for (const r of db.reservations) r.scheduleId = null;
+      db.schedules = [];
     });
   },
   deleteSchedule(id) {

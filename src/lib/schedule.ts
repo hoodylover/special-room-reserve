@@ -1,5 +1,6 @@
 import "server-only";
 import { getStore } from "./store";
+import { isRoomLesson } from "./store/types";
 import { todayInSeoul, weekdayOf } from "./time";
 import { ConflictError, DuplicateError } from "./types";
 
@@ -22,7 +23,8 @@ export async function ensureScheduled(date: string): Promise<void> {
 
   const store = getStore();
   const wd = weekdayOf(date);
-  const schedules = (await store.listSchedules()).filter((s) => s.weekday === wd);
+  // 반 + 특별실이 정해진 수업만 예약으로 만든다 (교실 수업, 우선 배정 안내는 예약 없음)
+  const schedules = (await store.listSchedules()).filter((s) => s.weekday === wd && isRoomLesson(s));
   if (schedules.length > 0) {
     const [existing, classes, teachers] = await Promise.all([
       store.listReservations(date),
@@ -37,7 +39,7 @@ export async function ensureScheduled(date: string): Promise<void> {
       const teacher = teachers.find((t) => t.id === teacherId);
       try {
         await store.createReservation({
-          roomId: s.roomId,
+          roomId: s.roomId!,
           useDate: date,
           startTime: s.startTime,
           endTime: s.endTime,

@@ -11,10 +11,11 @@ import {
   type ReservationPatch,
   type Room,
   type Schedule,
+  type ScheduleInput,
   type SchoolClass,
   type Teacher,
 } from "../types";
-import { BLOCKING, TRANSITIONS, statusPatchFor, type Store } from "./types";
+import { BLOCKING, TRANSITIONS, isRoomLesson, statusPatchFor, type Store } from "./types";
 
 type RoomRow = { id: number; name: string; created_by: string | null; created_at: string; updated_at: string };
 type TeacherRow = { id: number; name: string; created_at: string };
@@ -22,13 +23,15 @@ type ClassRow = { id: number; name: string; teacher_id: number | null };
 type PeriodRow = { no: number; label: string; start_time: string; end_time: string };
 type ScheduleRow = {
   id: number;
-  class_id: number;
-  room_id: number;
+  class_id: number | null;
+  room_id: number | null;
   teacher_id: number | null;
   weekday: number;
   start_time: string;
   end_time: string;
   note: string;
+  target?: string | null;
+  place?: string | null;
 };
 type ReservationRow = {
   id: number;
@@ -76,7 +79,20 @@ const toSchedule = (r: ScheduleRow): Schedule => ({
   weekday: r.weekday,
   startTime: normalizeTime(r.start_time),
   endTime: normalizeTime(r.end_time),
-  note: r.note,
+  note: r.note ?? "",
+  target: r.target ?? "",
+  place: r.place ?? "",
+});
+const scheduleRow = (input: ScheduleInput) => ({
+  class_id: input.classId,
+  room_id: input.roomId,
+  teacher_id: input.teacherId,
+  weekday: input.weekday,
+  start_time: input.startTime,
+  end_time: input.endTime,
+  note: input.note,
+  target: input.target,
+  place: input.place,
 });
 const toReservation = (r: ReservationRow): Reservation => ({
   id: r.id,
@@ -249,31 +265,58 @@ export function createSupabaseStore(url: string, key: string): Store {
       return (data as ScheduleRow[]).map(toSchedule);
     },
     async createSchedule(input) {
-      const { data: clash, error: e1 } = await db
-        .from("schedules")
-        .select("id")
-        .eq("room_id", input.roomId)
-        .eq("weekday", input.weekday)
-        .lt("start_time", input.endTime)
-        .gt("end_time", input.startTime)
-        .limit(1);
-      if (e1) raise(e1);
-      if (clash && clash.length > 0) throw new ConflictError("같은 특별실·요일에 시간이 겹치는 시간표가 있어요.");
-      const { data, error } = await db
-        .from("schedules")
-        .insert({
-          class_id: input.classId,
-          room_id: input.roomId,
-          teacher_id: input.teacherId,
-          weekday: input.weekday,
-          start_time: input.startTime,
-          end_time: input.endTime,
-          note: input.note,
-        })
-        .select()
-        .single();
+      if (isRoomLesson(input)) {
+        const { data: clash, error: e1 } = await db
+          .from("schedules")
+          .select("id")
+          .eq("room_id", input.roomId!)
+          .eq("weekday", input.weekday)
+          .not("class_id", "is", null)
+          .lt("start_time", input.endTime)
+          .gt("end_time", input.startTime)
+          .limit(1);
+        if (e1) raise(e1);
+        if (clash && clash.length > 0) throw new ConflictError("같은 특별실·요일에 시간이 겹치는 시간표가 있어요.");
+      }
+      const { data, error } = await db.from("schedules").insert(scheduleRow(input)).select().single();
       if (error) raise(error);
       return toSchedule(data as ScheduleRow);
+    },
+    async createSchedules(inputs) {
+      for (let i = 0; i < inputs.length; i += 200) {
+        await ok(db.from("schedules").insert(inputs.slice(i, i + 200).map(scheduleRow)));
+      }
+      return inputs.length;
+    },
+    async updateSchedule(id, input) {
+      if (isRoomLesson(input)) {
+        const { data: clash, error: e1 } = await db
+          .from("schedules")
+          .select("id")
+          .eq("room_id", input.roomId!)
+          .eq("weekday", input.weekday)
+          .not("class_id", "is", null)
+          .neq("id", id)
+          .lt("start_time", input.endTime)
+          .gt("end_time", input.startTime)
+          .limit(1);
+        if (e1) raise(e1);
+        if (clash && clash.length > 0) throw new ConflictError("같은 특별실·요일에 시간이 겹치는 다른 반 수업이 있어요.");
+      }
+      const { data, error } = await db.from("schedules").update(scheduleRow(input)).eq("id", id).select("id");
+      if (error) raise(error);
+      if (!data || data.length === 0) throw new NotFoundError("시간표 칸을 찾을 수 없어요.");
+    },
+    async clearSchedules(fromDate) {
+      await ok(
+        db
+          .from("reservations")
+          .delete()
+          .not("schedule_id", "is", null)
+          .gte("use_date", fromDate)
+          .eq("status", "reserved"),
+      );
+      await ok(db.from("schedules").delete().gte("id", 0));
     },
     deleteSchedule: (id) => ok(db.from("schedules").delete().eq("id", id)),
 

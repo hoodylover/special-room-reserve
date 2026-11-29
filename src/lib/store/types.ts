@@ -37,8 +37,14 @@ export interface Store {
 
   // 시간표
   listSchedules(): Promise<Schedule[]>;
+  /** 같은 특별실·요일·시간에 다른 반 수업이 있으면 ConflictError (반·특별실이 모두 있는 칸끼리만 검사) */
   createSchedule(input: ScheduleInput): Promise<Schedule>;
+  /** 파일 가져오기용. 겹침 검사 없이 한꺼번에 넣는다 (가져오기에서 미리 검사). */
+  createSchedules(inputs: ScheduleInput[]): Promise<number>;
+  updateSchedule(id: number, input: ScheduleInput): Promise<void>;
   deleteSchedule(id: number): Promise<void>;
+  /** 기초 시간표 전부 지우기. fromDate 이후 아직 안 쓴 시간표 예약도 지운다. */
+  clearSchedules(fromDate: string): Promise<void>;
 
   // 예약
   listReservations(date: string): Promise<Reservation[]>;
@@ -62,6 +68,11 @@ export interface Store {
   // 설정 (관리자 코드 해시 등)
   getSetting(key: string): Promise<string | null>;
   setSetting(key: string, value: string): Promise<void>;
+}
+
+/** 시간표 칸끼리 겹침 검사가 필요한지: 반과 특별실이 모두 있는 수업만 */
+export function isRoomLesson(s: Pick<ScheduleInput, "classId" | "roomId">): boolean {
+  return s.classId !== null && s.roomId !== null;
 }
 
 export const DEFAULT_ROOMS = ["체육관", "시청각실", "컴퓨터실", "과학실", "음악실", "놀이실"];

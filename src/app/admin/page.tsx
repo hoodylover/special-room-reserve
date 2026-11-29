@@ -82,6 +82,13 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       <h1 className="text-2xl font-extrabold tracking-tight">관리</h1>
       <Notice text={sp.notice} />
 
+      {schedules.length === 0 && (
+        <Link href="/admin/import" className="block rounded-2xl bg-sky-700 p-4 text-white shadow-sm hover:bg-sky-800">
+          <b className="block text-lg">엑셀 파일 하나로 한 번에 세팅하기 →</b>
+          <span className="text-sm">특별실, 반, 전담 교사, 기초 시간표를 양식 파일로 올려요.</span>
+        </Link>
+      )}
+
       <ol className="grid grid-cols-2 gap-2 sm:grid-cols-5">
         {steps.map((s, i) => (
           <li key={s.href}>
@@ -203,14 +210,18 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         </form>
       </Card>
 
-      <Card id="timetable" title="반별 시간표" step={5}>
+      <Card id="timetable" title="기초 시간표 (전담·특별실)" step={5}>
         <p className="text-sm text-slate-600">
-          반마다 매주 쓰는 특별실 시간을 정해 두면 매주 자동으로 예약돼요. 그 시간이 되면 따로 누르지 않아도 &lsquo;사용 중&rsquo;으로 보이고,
-          안 쓰는 날만 담임이 &lsquo;안 써요&rsquo;를 누르면 다른 선생님이 쓸 수 있어요.
+          특별실 수업은 매주 자동으로 예약되고, 교실 전담 수업은 &lsquo;지금 전담 수업&rsquo; 화면에 보여요. 안 쓰는 날만 &lsquo;안 써요&rsquo;를 누르면 다른 선생님이 쓸 수 있어요.
         </p>
-        <Link href="/admin/timetable" className="btn-primary">
-          시간표 배정하기 →
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/admin/import" className="btn-primary">
+            엑셀 파일로 한 번에 세팅 →
+          </Link>
+          <Link href="/admin/timetable" className="btn-secondary">
+            기초 시간표 보기·고치기
+          </Link>
+        </div>
       </Card>
     </main>
   );

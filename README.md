@@ -40,6 +40,21 @@ Supabase에서는 DB 제약(`exclude using gist`)으로도 막아서 동시에 �
 - **알림**: 로그인한 선생님은 배정 시간이 시작되면 "쓰고 계신가요?", 끝나기 5분 전에 "곧 끝나요" 알림을 받아요 (화면 배너 + 브라우저 알림).
 - 모든 화면 위에 🏠 홈 버튼이 있어요.
 
+## 기초 시간표 파일·지금 전담 수업 (3차)
+
+- **파일로 세팅** (`/admin/import`): 엑셀 양식(또는 CSV)을 내려받아 채운 뒤 올리면 특별실, 반, 전담 교사, 기초 시간표가 한 번에 들어가요.
+  올리기 전에 미리 보기로 몇 칸이 들어가는지, 넣지 못하는 줄(겹침·형식 오류)을 보여 줘요. 처음 보는 교사는 교사 코드를 바로 발급해요.
+  구글 시트에서 고친 파일은 파일 → 다운로드 → Microsoft Excel(.xlsx)로 받아 올려요.
+- **양식** (한 줄 = 한 칸): `요일 | 교시 | 장소 | 반·대상 | 교사 | 과목·메모`
+  - 장소에 `교실`이 들어가면 교실 수업(예약 없음), 그 밖의 장소는 특별실로 만들어요.
+  - 반·대상이 `4-1`처럼 학년-반이면 반 수업, `3·4학년`·`중등`처럼 적으면 **우선 배정** 안내(예약 없음).
+  - 교사를 비우면 담임 수업.
+- **지금 시간표 그대로 내려받기**: 지금 기초 시간표를 같은 양식으로 받아서 고친 뒤 다시 올릴 수 있어요.
+- **기초 시간표 고치기** (`/admin/timetable`): 장소별·교실·전담 교사별·반별로 보고, 칸을 누르면 요일·교시·반·장소·교사·과목을 고칠 수 있어요.
+  고치면 오늘부터 아직 쓰지 않은 예약도 새 내용으로 바뀌어요.
+- **지금 전담 수업** (`/now`, 홈 화면 보라색 버튼): 지금 교시에 어느 반이 어디서 어떤 전담 수업을 하는지 특별실·교실로 나눠 보여 줘요. 요일·교시를 골라 다른 시간도 볼 수 있어요. 기초 시간표 기준이라 대략적인 정보예요.
+- Supabase를 쓰면 [`supabase/migrations/003_base_timetable.sql`](supabase/migrations/003_base_timetable.sql)을 SQL Editor에서 한 번 실행해요 (여러 번 실행해도 안전).
+
 선택 환경변수: `ADMIN_CODE`(관리자 코드를 환경변수로 고정), `CODE_PEPPER`(코드 해시에 섞는 비밀값).
 
 
@@ -61,7 +76,7 @@ Supabase 없이 바로 돌아가요. 특별실 6개가 자동으로 만들어져
 
 ## 배포 (Supabase + Vercel)
 
-1. [Supabase](https://supabase.com)에서 새 프로젝트를 만들고, **SQL Editor**에 [`supabase/schema.sql`](supabase/schema.sql)을 붙여넣어 실행해요. 테이블, 겹침 제약, 접근 권한, 기본 특별실 6개가 만들어져요. 이어서 [`supabase/migrations/002_admin_timetable.sql`](supabase/migrations/002_admin_timetable.sql)도 실행해요 (교사·반·교시·시간표).
+1. [Supabase](https://supabase.com)에서 새 프로젝트를 만들고, **SQL Editor**에 [`supabase/schema.sql`](supabase/schema.sql)을 붙여넣어 실행해요. 테이블, 겹침 제약, 접근 권한, 기본 특별실 6개가 만들어져요. 이어서 [`supabase/migrations/002_admin_timetable.sql`](supabase/migrations/002_admin_timetable.sql), [`003_base_timetable.sql`](supabase/migrations/003_base_timetable.sql)도 차례로 실행해요 (교사·반·교시·시간표, 교실 수업·우선 배정).
 2. Supabase **Project Settings → API**에서 Project URL과 `anon` public key를 복사해요.
 3. Vercel에서 이 저장소를 Import하고, Environment Variables에 다음을 넣어요.
    - `SUPABASE_URL`
