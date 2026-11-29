@@ -58,6 +58,16 @@ Supabase에서는 DB 제약(`exclude using gist`)으로도 막아서 동시에 �
 선택 환경변수: `ADMIN_CODE`(관리자 코드를 환경변수로 고정), `CODE_PEPPER`(코드 해시에 섞는 비밀값).
 
 
+## 캡처로 시간표 넣기 (Claude, 선택)
+
+관리 → 시간표 파일로 세팅 → **캡처로 넣기 (Claude)** (`/admin/import/capture`).
+이지에듀 같은 학교 프로그램 화면이나 전담 시간표를 캡처해 올리거나 Ctrl+V로 붙여 넣으면, Claude(`claude-opus-5-5`)가 읽고 줄마다 넣을지 뺄지 제안해요. 앱이 엑셀 가져오기와 같은 규칙(이미 있는 칸, 특별실 시간 겹침)으로 한 번 더 검사하고, 관리자가 체크한 줄만 기초 시간표에 더해요. 지금 시간표는 지우지 않아요.
+
+- 켜기: Vercel 환경 변수에 `ANTHROPIC_API_KEY`(console.anthropic.com에서 만든 키)를 넣고 다시 배포. 없으면 이 기능만 꺼져요.
+- 보안: 키는 서버에서만 쓰고 브라우저로 보내지 않아요. 사진은 브라우저에서 줄인 뒤 한 번 보내고 저장하지 않아요. 관리자만 쓸 수 있어요.
+- Claude에게 함께 보내는 것: 사진, 특별실·반·교사 이름, 교시 시각, 지금 기초 시간표.
+- 비용: Claude API 사용량만큼 따로 청구돼요 (Claude 구독과 별개).
+
 ## 기술 스택
 
 - Next.js 15 (App Router, Server Actions) + TypeScript + Tailwind CSS 4
