@@ -56,11 +56,21 @@ export async function importTimetable(_prev: ImportState, form: FormData): Promi
 
   if (step === "preview") {
     const file = form.get("file");
-    if (!(file instanceof File) || file.size === 0) return { error: "올릴 파일을 골라 주세요." };
-    if (file.size > MAX_BYTES) return { error: "파일이 너무 커요 (4MB까지)." };
+    // AI가 보여 준 CSV 내용을 그대로 붙여넣은 경우 (코드 블록 ``` 줄은 뺀다)
+    const pasted = String(form.get("csvText") ?? "")
+      .split("\n")
+      .filter((l) => !l.trim().startsWith("```"))
+      .join("\n")
+      .trim();
+    const hasFile = file instanceof File && file.size > 0;
+    if (!hasFile && !pasted) return { error: "올릴 파일을 고르거나 CSV 내용을 붙여넣어 주세요." };
+    if (hasFile && file.size > MAX_BYTES) return { error: "파일이 너무 커요 (4MB까지)." };
+    const fileName = hasFile ? file.name : "붙여넣은 내용.csv";
     let raw: RawFile;
     try {
-      raw = await readTimetableFile(file.name, await file.arrayBuffer());
+      raw = hasFile
+        ? await readTimetableFile(file.name, await file.arrayBuffer())
+        : await readTimetableFile(fileName, new TextEncoder().encode(pasted).buffer as ArrayBuffer);
     } catch (err) {
       return { error: err instanceof Error ? err.message : "파일을 읽지 못했어요." };
     }
@@ -70,7 +80,7 @@ export async function importTimetable(_prev: ImportState, form: FormData): Promi
     return {
       preview: {
         raw: JSON.stringify(raw),
-        fileName: file.name,
+        fileName,
         replace,
         count: plan.rows.length,
         lessons: plan.rows.filter((r) => r.roomName && r.className).length,
