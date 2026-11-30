@@ -75,6 +75,8 @@ export interface Store {
   createMemo(input: MemoInput): Promise<Memo>;
   setMemoPinned(id: number, pinned: boolean): Promise<void>;
   deleteMemo(id: number): Promise<void>;
+  /** 공지사항 칸(kind)이 준비됐는지 (migration 005) */
+  memoKindsReady(): Promise<boolean>;
 
   // 설정 (관리자 코드 해시 등)
   getSetting(key: string): Promise<string | null>;

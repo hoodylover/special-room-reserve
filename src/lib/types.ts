@@ -63,8 +63,12 @@ export type ScheduleInput = Omit<Schedule, "id">;
 /** 메모 패드 한 장 */
 export type MemoColor = "yellow" | "pink" | "green" | "blue";
 export const MEMO_COLORS: MemoColor[] = ["yellow", "pink", "green", "blue"];
+/** 공유 사항 종류: 공유 메모(메모지) / 공지사항 */
+export type MemoKind = "memo" | "notice";
+export const MEMO_KIND_LABEL: Record<MemoKind, string> = { memo: "공유 메모", notice: "공지사항" };
 export interface Memo {
   id: number;
+  kind: MemoKind;
   body: string;
   author: string;
   teacherId: number | null;
@@ -73,7 +77,7 @@ export interface Memo {
   roomId: number | null;
   createdAt: string;
 }
-export type MemoInput = Pick<Memo, "body" | "author" | "teacherId" | "color" | "roomId">;
+export type MemoInput = Pick<Memo, "kind" | "body" | "author" | "teacherId" | "color" | "roomId">;
 
 /** 예약 및 사용 기록 */
 export interface Reservation {

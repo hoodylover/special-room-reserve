@@ -13,10 +13,10 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { COOKIE, parseLayout, type WidgetId } from "@/lib/dashboard";
 import { canManage, currentActor, type Actor } from "@/lib/auth";
 import { ensureScheduled } from "@/lib/schedule";
-import { getSchoolSettings, pickPeriod, sharedRooms, type PeriodState } from "@/lib/school";
+import { afterSchoolSlots, getSchoolSettings, pickPeriod, sharedRooms, type PeriodState } from "@/lib/school";
 import { effectiveStatus, roomNow } from "@/lib/status";
 import { load } from "@/lib/store/load";
-import { isAfterSchool } from "@/lib/store/types";
+import { afterSchoolInstructor, isAfterSchool } from "@/lib/store/types";
 import { SUBJECT_COLORS, colorIndex, gradeBadge } from "@/lib/subjectColors";
 import { formatClock, formatDateKo, isValidDate, nowTimeInSeoul, overlaps, shiftDate, todayInSeoul, toMinutes, weekdayOf } from "@/lib/time";
 import type { Memo, Period, Reservation, Room, Schedule, SchoolClass, Teacher } from "@/lib/types";
@@ -76,6 +76,10 @@ export default async function Home({
   const signedIn = Boolean(actor.teacher || actor.isAdmin);
   const schoolDay = isToday && weekday <= 5;
   const elemNow = pickPeriod(periods, now);
+  // 정규 수업이 끝나면 방과후 시간(관리에서 정한 1부·2부)으로 본다
+  const afterNow = elemNow.state === "after" ? pickPeriod(afterSchoolSlots(school, periods), now) : null;
+  // 홈 메모 패드에는 공유 메모만 (공지사항은 공유 사항 탭에, 홈에는 최근 공지 한 줄)
+  const memoList = memos.list.filter((m) => m.kind !== "notice");
 
   const noRooms = (
     <p className="grid h-full place-items-center p-4 text-center text-sm text-slate-500">
@@ -90,7 +94,7 @@ export default async function Home({
       title: "지금 교시",
       bare: true,
       node: schoolDay && periods.length > 0 ? (
-        <BellCard elem={elemNow} mid={both ? pickPeriod(school.middle, now) : null} now={now} />
+        <BellCard elem={elemNow} after={afterNow} mid={both ? pickPeriod(school.middle, now) : null} now={now} />
       ) : (
         <Link href="/now" className="flex h-full flex-col justify-center bg-gradient-to-br from-violet-700 to-indigo-800 px-4 py-3 text-white">
           <span className="text-xs font-bold text-white/70">{isToday ? `지금 ${now}` : formatDateKo(date)}</span>
@@ -131,6 +135,7 @@ export default async function Home({
       node: (
         <NowLessons
           period={schoolDay && elemNow.state !== "after" ? elemNow.period : null}
+          after={schoolDay && afterNow && afterNow.state !== "after" ? afterNow : null}
           state={elemNow.state}
           schedules={schedules.filter((s) => s.weekday === weekday)}
           rooms={rooms}
@@ -172,10 +177,21 @@ export default async function Home({
     memos: {
       title: (
         <>
-          📝 메모 패드 <span className="text-xs font-semibold text-slate-400">{memos.list.length > 0 && `${memos.list.length}장`}</span>
+          📝 메모 패드 <span className="text-xs font-semibold text-slate-400">{memoList.length > 0 && `${memoList.length}장`}</span>
         </>
       ),
-      node: <MemoBoard bare memos={memos.list} rooms={rooms} actor={actor} returnTo={returnTo} broken={!memos.ok} />,
+      link: { href: "/board", label: "공유 사항 →" },
+      node: (
+        <MemoBoard
+          bare
+          memos={memoList}
+          latestNotice={memos.list.find((m) => m.kind === "notice") ?? null}
+          rooms={rooms}
+          actor={actor}
+          returnTo={returnTo}
+          broken={!memos.ok}
+        />
+      ),
     },
     list: {
       title: "예약 목록",
@@ -243,17 +259,24 @@ export default async function Home({
 }
 
 /** 지금 몇 교시인지 크게 (초중등 모드면 중등도 나란히) */
-function BellCard({ elem, mid, now }: { elem: PeriodState; mid: PeriodState | null; now: string }) {
+function BellCard({ elem, after, mid, now }: { elem: PeriodState; after: PeriodState | null; mid: PeriodState | null; now: string }) {
+  // 초등 정규 수업이 끝났고 방과후 시간이 남았으면 방과후로 보여 준다
+  const afterTime = after && after.state !== "after";
   const items = [
-    { label: mid ? "초등" : "지금", st: elem, bg: "from-violet-700 to-indigo-800" },
-    ...(mid ? [{ label: "중등", st: mid, bg: "from-slate-700 to-slate-900" }] : []),
+    {
+      label: mid ? "초등" : "지금",
+      st: after && after.state !== "after" ? after : elem,
+      isAfter: Boolean(afterTime),
+      bg: afterTime ? "from-orange-600 to-amber-700" : "from-violet-700 to-indigo-800",
+    },
+    ...(mid ? [{ label: "중등", st: mid, isAfter: false, bg: "from-slate-700 to-slate-900" }] : []),
   ];
   return (
     <Link href="/now" className="flex h-full">
-      {items.map(({ label, st, bg }) => {
+      {items.map(({ label, st, isAfter, bg }) => {
         const p = st.period;
         let big = "수업 끝";
-        let sub = "오늘 정규 수업이 끝났어요";
+        let sub = after && !isAfter && label !== "중등" ? "오늘 방과후까지 끝났어요" : "오늘 정규 수업이 끝났어요";
         let pct = 0;
         if (st.state === "in" && p) {
           big = p.label;
@@ -261,7 +284,7 @@ function BellCard({ elem, mid, now }: { elem: PeriodState; mid: PeriodState | nu
           const len = toMinutes(p.endTime) - toMinutes(p.startTime);
           pct = Math.round(((len - st.left) / len) * 100);
         } else if ((st.state === "break" || st.state === "before") && p) {
-          big = st.state === "break" ? "쉬는 시간" : "수업 전";
+          big = st.state === "break" || isAfter ? "쉬는 시간" : "수업 전";
           sub = `${st.left}분 뒤 ${p.label}`;
         }
         return (
@@ -286,6 +309,7 @@ function BellCard({ elem, mid, now }: { elem: PeriodState; mid: PeriodState | nu
 /** 지금(또는 다음) 교시의 전담 수업을 작은 카드로 */
 function NowLessons({
   period,
+  after,
   state,
   schedules,
   rooms,
@@ -294,6 +318,7 @@ function NowLessons({
   hasTimetable,
 }: {
   period: Period | null;
+  after: PeriodState | null; // 정규 수업이 끝난 뒤 방과후 시간
   state: PeriodState["state"];
   schedules: Schedule[];
   rooms: Room[];
@@ -304,6 +329,42 @@ function NowLessons({
   const nameOf = (list: { id: number; name: string }[], id: number | null) => list.find((x) => x.id === id)?.name ?? "";
   const empty = (text: string) => <p className="grid h-full place-items-center text-center text-sm text-slate-500">{text}</p>;
   if (!hasTimetable) return empty("아직 기초 시간표가 없어요. 관리 → 시간표 파일로 세팅에서 올려 주세요.");
+  if (!period && after?.period) {
+    // 방과후 시간: 그 시간에 하는 방과후 수업
+    const slot = after.period;
+    const list = schedules
+      .filter((s) => isAfterSchool(s) && overlaps(s.startTime, s.endTime, slot.startTime, slot.endTime))
+      .sort((a, b) => a.startTime.localeCompare(b.startTime));
+    return (
+      <div className="space-y-2">
+        <p className="text-sm font-bold">
+          <span className="text-orange-700">{slot.label}</span>
+          {after.state !== "in" && <span className="text-slate-500"> (다음)</span>}{" "}
+          <span className="font-semibold tabular-nums text-slate-400">
+            {slot.startTime}–{slot.endTime}
+          </span>
+        </p>
+        {list.length === 0 ? (
+          <p className="text-sm text-slate-500">이 시간에는 방과후 수업이 없어요.</p>
+        ) : (
+          <ul className="grid grid-cols-1 gap-1.5 @xs:grid-cols-2 @2xl:grid-cols-3">
+            {list.map((s) => (
+              <li key={s.id} className="flex items-center gap-2 rounded-xl bg-orange-50 p-1.5 ring-1 ring-orange-200">
+                <span className="shrink-0 rounded-lg bg-orange-500 px-1.5 py-1 text-xs font-black leading-none text-white">방과후</span>
+                <span className="min-w-0 flex-1">
+                  <b className="block truncate text-sm text-orange-950">{s.note || "방과후 수업"}</b>
+                  <span className="block truncate text-xs text-slate-500">
+                    {s.roomId ? "📍" : "🏫"} {s.roomId ? nameOf(rooms, s.roomId) : s.place || "교실"}
+                    {afterSchoolInstructor(s.target) && ` · ${afterSchoolInstructor(s.target)}`} · {s.startTime}–{s.endTime}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    );
+  }
   if (!period) return empty("지금은 정규 수업 시간이 아니에요.");
   const lessons = schedules
     .filter((s) => s.classId && !isAfterSchool(s) && overlaps(s.startTime, s.endTime, period.startTime, period.endTime))

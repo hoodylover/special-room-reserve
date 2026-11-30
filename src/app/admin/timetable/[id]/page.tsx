@@ -3,7 +3,9 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { SetupNotice } from "@/components/SetupNotice";
 import { currentActor } from "@/lib/auth";
+import { afterSchoolSlots, getSchoolSettings } from "@/lib/school";
 import { load } from "@/lib/store/load";
+import { isAfterSchool } from "@/lib/store/types";
 import { deleteSchedule, updateSchedule } from "../../actions";
 
 export const dynamic = "force-dynamic";
@@ -20,15 +22,25 @@ export default async function EditSchedulePage({
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const loaded = await load(async (store) => {
     if (!(await currentActor()).isAdmin) return null;
-    return Promise.all([store.listRooms(), store.listClasses(), store.listTeachers(), store.listPeriods(), store.listSchedules()]);
+    return Promise.all([
+      store.listRooms(),
+      store.listClasses(),
+      store.listTeachers(),
+      store.listPeriods(),
+      store.listSchedules(),
+      getSchoolSettings(),
+    ]);
   });
   if (!loaded.ok) return <SetupNotice problem={loaded.problem} />;
   if (!loaded.data) redirect("/admin");
-  const [rooms, classes, teachers, periods, schedules] = loaded.data;
+  const [rooms, classes, teachers, periods, schedules, school] = loaded.data;
   const s = schedules.find((x) => x.id === Number(id));
   if (!s) notFound();
   const back = sp.back?.startsWith("/admin") ? sp.back : "/admin/timetable";
   const period = periods.find((p) => p.startTime === s.startTime && p.endTime === s.endTime);
+  const afterSlots = afterSchoolSlots(school, periods);
+  const afterSlot = afterSlots.find((p) => p.startTime === s.startTime && p.endTime === s.endTime);
+  const after = isAfterSchool(s);
 
   return (
     <main className="mx-auto max-w-xl space-y-4">
@@ -54,14 +66,23 @@ export default async function EditSchedulePage({
             </select>
           </label>
           <label className="space-y-1 text-sm font-semibold">
-            교시
-            <select name="period" defaultValue={period?.no ?? ""} className="field">
+            {after ? "방과후 시간" : "교시"}
+            <select name="period" defaultValue={after ? (afterSlot ? `a${afterSlot.no}` : "") : (period?.no ?? "")} className="field">
               <option value="">아래 시각 그대로</option>
-              {periods.map((p) => (
-                <option key={p.no} value={p.no}>
-                  {p.label} ({p.startTime}–{p.endTime})
-                </option>
-              ))}
+              <optgroup label="정규 교시">
+                {periods.map((p) => (
+                  <option key={p.no} value={p.no}>
+                    {p.label} ({p.startTime}–{p.endTime})
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="방과후">
+                {afterSlots.map((p) => (
+                  <option key={`a${p.no}`} value={`a${p.no}`}>
+                    {p.label} ({p.startTime}–{p.endTime})
+                  </option>
+                ))}
+              </optgroup>
             </select>
           </label>
           <label className="space-y-1 text-sm font-semibold">
@@ -119,7 +140,7 @@ export default async function EditSchedulePage({
           </label>
         </div>
         <p className="text-xs text-slate-500">
-          교시를 고르면 그 교시 시각으로 저장돼요. 고치면 오늘부터 아직 쓰지 않은 예약도 새 내용으로 바뀌어요.
+          교시나 방과후 시간을 고르면 그 시각으로 저장돼요. &lsquo;아래 시각 그대로&rsquo;를 고르면 시작·끝에 적은 시각으로 저장돼요. 고치면 오늘부터 아직 쓰지 않은 예약도 새 내용으로 바뀌어요.
         </p>
         <SubmitButton className="btn-primary w-full">저장</SubmitButton>
       </form>

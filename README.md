@@ -66,7 +66,7 @@ Supabase에서는 DB 제약(`exclude using gist`)으로도 막아서 동시에 �
 - **시정과 초등/초중등 모드** (관리 → 4. 시정): 초등(40분)·중등(45분) 교시 시간을 따로 적고, 초중등 모드로 두면 홈과 지금 전담 수업에 초등·중등 교시가 나란히 보여요.
 - **같이 쓰는 공간** (관리 → 같이 쓰는 공간): 시청각실, 민원 면담실처럼 나눠 쓰는 곳을 고르면 홈에 오늘 사용 시간이 시간 막대로 보여요.
 - **메모 패드** (홈): 교사 코드로 들어온 선생님이 짧은 메모를 붙여요. 쓴 선생님이나 관리자가 고정하거나 뗄 수 있어요.
-- Supabase를 쓰면 [`003_base_timetable.sql`](supabase/migrations/003_base_timetable.sql), [`004_memos_shared_rooms.sql`](supabase/migrations/004_memos_shared_rooms.sql)을 SQL Editor에서 한 번씩 실행해요 (여러 번 실행해도 안전).
+- Supabase를 쓰면 [`003_base_timetable.sql`](supabase/migrations/003_base_timetable.sql), [`004_memos_shared_rooms.sql`](supabase/migrations/004_memos_shared_rooms.sql), [`005_notices.sql`](supabase/migrations/005_notices.sql)(공유 사항 탭의 공지사항)을 SQL Editor에서 한 번씩 실행해요 (여러 번 실행해도 안전).
 
 선택 환경변수: `ADMIN_CODE`(관리자 코드를 환경변수로 고정), `CODE_PEPPER`(코드 해시에 섞는 비밀값).
 

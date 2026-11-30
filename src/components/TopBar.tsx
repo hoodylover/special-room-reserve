@@ -2,7 +2,7 @@ import Link from "next/link";
 import { logout } from "@/app/actions";
 import { currentActor, type Actor } from "@/lib/auth";
 
-/** 모든 화면 위에 있는 줄: 홈 버튼, 로그인한 선생님, 관리 */
+/** 모든 화면 위에 있는 줄: 홈·공유 사항 버튼, 로그인한 선생님, 관리 */
 export async function TopBar() {
   let actor: Actor = { teacher: null, isAdmin: false };
   try {
@@ -18,6 +18,12 @@ export async function TopBar() {
         className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-2 text-sm font-bold text-slate-800 shadow-sm ring-1 ring-slate-200 hover:bg-slate-50"
       >
         <span aria-hidden>🏠</span> 홈
+      </Link>
+      <Link
+        href="/board"
+        className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-2 text-sm font-bold text-slate-800 shadow-sm ring-1 ring-slate-200 hover:bg-slate-50"
+      >
+        <span aria-hidden>📋</span> 공유 사항
       </Link>
       <div className="ml-auto flex items-center gap-2">
         {signedIn ? (

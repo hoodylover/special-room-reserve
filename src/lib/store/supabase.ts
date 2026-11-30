@@ -59,6 +59,7 @@ type ReservationRow = {
 
 type MemoRow = {
   id: number;
+  kind?: string | null; // 005 실행 전에는 없음
   body: string;
   author: string;
   teacher_id: number | null;
@@ -69,6 +70,7 @@ type MemoRow = {
 };
 const toMemo = (r: MemoRow): Memo => ({
   id: r.id,
+  kind: r.kind === "notice" ? "notice" : "memo",
   body: r.body,
   author: r.author,
   teacherId: r.teacher_id,
@@ -487,7 +489,15 @@ export function createSupabaseStore(url: string, key: string): Store {
     async createMemo(input) {
       const { data, error } = await db
         .from("memos")
-        .insert({ body: input.body, author: input.author, teacher_id: input.teacherId, color: input.color, room_id: input.roomId })
+        .insert({
+          body: input.body,
+          author: input.author,
+          teacher_id: input.teacherId,
+          color: input.color,
+          room_id: input.roomId,
+          // 공유 메모는 kind 없이도 저장되게 (005 실행 전에도 메모는 그대로 쓰도록)
+          ...(input.kind === "notice" ? { kind: "notice" } : {}),
+        })
         .select()
         .single();
       if (error) raise(error);
@@ -495,6 +505,10 @@ export function createSupabaseStore(url: string, key: string): Store {
     },
     setMemoPinned: (id, pinned) => ok(db.from("memos").update({ pinned }).eq("id", id)),
     deleteMemo: (id) => ok(db.from("memos").delete().eq("id", id)),
+    async memoKindsReady() {
+      const { error } = await db.from("memos").select("kind").limit(1);
+      return !error;
+    },
 
     async getSetting(key) {
       const { data, error } = await db.from("app_settings").select("value").eq("key", key).maybeSingle();
