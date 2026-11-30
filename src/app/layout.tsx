@@ -22,7 +22,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="ko">
       <body className="min-h-dvh bg-slate-50 text-slate-900 antialiased">
-        <div className="mx-auto max-w-4xl px-4 pb-16 pt-4">
+        <div className="page-wrap mx-auto max-w-4xl px-4 pb-16 pt-4">
           <TopBar />
           <div id="page">{children}</div>
           <NavSkeleton />

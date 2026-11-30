@@ -16,7 +16,9 @@ export function SharedRooms({
   date,
   isToday,
   now,
+  bare = false,
 }: {
+  bare?: boolean; // 홈 위젯 안: 카드 테두리와 제목 없이
   rooms: Room[];
   byRoom: Map<number, Reservation[]>;
   notices: Schedule[]; // 그 요일 우선 배정 안내 (예: 시청각실 → 중학교와 협의)
@@ -39,11 +41,13 @@ export function SharedRooms({
   const nowIn = isToday && toMinutes(now) >= startMin && toMinutes(now) <= endMin;
 
   return (
-    <section aria-label="같이 쓰는 공간" className="space-y-2 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-amber-200">
-      <h2 className="flex items-center gap-2 text-base font-extrabold">
-        <span className="rounded-md bg-amber-500 px-1.5 py-0.5 text-xs text-white">공용</span>
-        같이 쓰는 공간 {isToday ? "오늘" : ""} 사용 시간
-      </h2>
+    <section aria-label="같이 쓰는 공간" className={bare ? "space-y-2" : "space-y-2 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-amber-200"}>
+      {!bare && (
+        <h2 className="flex items-center gap-2 text-base font-extrabold">
+          <span className="rounded-md bg-amber-500 px-1.5 py-0.5 text-xs text-white">공용</span>
+          같이 쓰는 공간 {isToday ? "오늘" : ""} 사용 시간
+        </h2>
+      )}
       <ul className="space-y-3">
         {rooms.map((room) => {
           const list = (byRoom.get(room.id) ?? [])
