@@ -1,7 +1,7 @@
 import { STATUS_LABEL, type ReservationStatus } from "@/lib/types";
 
 const STYLE: Record<ReservationStatus, string> = {
-  reserved: "bg-sky-50 text-sky-800 ring-sky-200",
+  reserved: "bg-blue-50 text-blue-800 ring-blue-200",
   in_use: "bg-rose-50 text-rose-700 ring-rose-200",
   done: "bg-slate-100 text-slate-600 ring-slate-200",
   unused: "bg-amber-50 text-amber-800 ring-amber-200",

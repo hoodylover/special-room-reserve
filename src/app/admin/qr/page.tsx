@@ -27,7 +27,7 @@ export default async function QrPage() {
   return (
     <main className="space-y-4">
       <div className="space-y-2 print:hidden">
-        <Link href="/admin#checkin" className="text-sm font-semibold text-sky-700">
+        <Link href="/admin#checkin" className="text-sm font-semibold text-blue-700">
           ← 관리
         </Link>
         <h1 className="text-2xl font-extrabold tracking-tight">문 앞 QR 인쇄</h1>

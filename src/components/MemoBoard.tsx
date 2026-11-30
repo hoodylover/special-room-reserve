@@ -9,13 +9,13 @@ const PAPER: Record<MemoColor, string> = {
   yellow: "bg-yellow-100 ring-yellow-300",
   pink: "bg-pink-100 ring-pink-300",
   green: "bg-lime-100 ring-lime-300",
-  blue: "bg-sky-100 ring-sky-300",
+  blue: "bg-blue-100 ring-blue-300",
 };
 const DOT: Record<MemoColor, string> = {
   yellow: "bg-yellow-300",
   pink: "bg-pink-300",
   green: "bg-lime-300",
-  blue: "bg-sky-300",
+  blue: "bg-blue-300",
 };
 const COLOR_LABEL: Record<MemoColor, string> = { yellow: "노랑", pink: "분홍", green: "연두", blue: "하늘" };
 
@@ -97,9 +97,9 @@ export function MemoBoard({
       {latestNotice && (
         <Link
           href="/board?tab=notice"
-          className="flex items-center gap-2 rounded-lg bg-sky-50 px-2.5 py-1.5 text-sm ring-1 ring-inset ring-sky-200 hover:bg-sky-100"
+          className="flex items-center gap-2 rounded-lg bg-blue-50 px-2.5 py-1.5 text-sm ring-1 ring-inset ring-blue-200 hover:bg-blue-100"
         >
-          <span className="shrink-0 rounded bg-sky-700 px-1.5 py-0.5 text-[11px] font-bold text-white">공지</span>
+          <span className="shrink-0 rounded bg-blue-700 px-1.5 py-0.5 text-[11px] font-bold text-white">공지</span>
           <span className="min-w-0 flex-1 truncate font-semibold text-slate-800">{latestNotice.body.split(/\r?\n/)[0]}</span>
           <span className="shrink-0 text-xs text-slate-400">{when(latestNotice.createdAt)}</span>
         </Link>
@@ -119,7 +119,7 @@ export function MemoBoard({
         </p>
       ) : signedIn ? (
         <details className="group rounded-xl bg-slate-50 ring-1 ring-slate-200" open={memos.length === 0 && !bare}>
-          <summary className="cursor-pointer list-none px-3 py-2 text-sm font-bold text-sky-700 [&::-webkit-details-marker]:hidden">
+          <summary className="cursor-pointer list-none px-3 py-2 text-sm font-bold text-blue-700 [&::-webkit-details-marker]:hidden">
             <span className="group-open:hidden">+ {notice ? "공지 올리기" : "메모 남기기"}</span>
             <span className="hidden group-open:inline">새 {word}</span>
           </summary>
@@ -166,7 +166,7 @@ export function MemoBoard({
         </details>
       ) : (
         <p className="text-xs text-slate-500">
-          <Link href={`/login?next=${encodeURIComponent(returnTo)}`} className="font-semibold text-sky-700 underline">
+          <Link href={`/login?next=${encodeURIComponent(returnTo)}`} className="font-semibold text-blue-700 underline">
             교사 코드로 들어오면
           </Link>{" "}
           {notice ? "공지를 올릴 수 있어요." : "메모를 남길 수 있어요."}
@@ -178,9 +178,9 @@ export function MemoBoard({
           {memos.map((m) => {
             const [head, ...rest] = m.body.split(/\r?\n/);
             return (
-              <li key={m.id} className={`rounded-xl bg-white p-3 shadow-sm ring-1 ${m.pinned ? "ring-sky-300" : "ring-slate-200"}`}>
+              <li key={m.id} className={`rounded-xl bg-white p-3 shadow-sm ring-1 ${m.pinned ? "ring-blue-300" : "ring-slate-200"}`}>
                 <div className="flex items-start gap-2">
-                  <span className="mt-0.5 shrink-0 rounded bg-sky-700 px-1.5 py-0.5 text-[11px] font-bold text-white">{m.pinned ? "📌 고정" : "공지"}</span>
+                  <span className="mt-0.5 shrink-0 rounded bg-blue-700 px-1.5 py-0.5 text-[11px] font-bold text-white">{m.pinned ? "📌 고정" : "공지"}</span>
                   <p className="min-w-0 flex-1 break-words font-bold text-slate-900">{head}</p>
                 </div>
                 {rest.join("\n").trim() && <p className="mt-1.5 whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-700">{rest.join("\n").trim()}</p>}

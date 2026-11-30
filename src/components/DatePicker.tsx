@@ -33,7 +33,7 @@ export function DatePicker({
           className="flex-1 rounded-xl px-3 py-2 text-center text-base font-bold hover:bg-slate-50"
         >
           {label}
-          <span className="ml-2 text-sm font-medium text-sky-700">날짜 선택</span>
+          <span className="ml-2 text-sm font-medium text-blue-700">날짜 선택</span>
         </button>
         <Link href={`/?date=${next}`} className="btn-ghost" aria-label="다음 날짜">
           ›

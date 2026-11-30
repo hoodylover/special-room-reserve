@@ -36,7 +36,7 @@ function Card({ id, title, step, children }: { id: string; title: string; step?:
   return (
     <section id={id} className="scroll-mt-4 space-y-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
       <h2 className="text-lg font-bold">
-        {step && <span className="mr-2 text-sky-700">{step}.</span>}
+        {step && <span className="mr-2 text-blue-700">{step}.</span>}
         {title}
       </h2>
       {children}
@@ -102,7 +102,7 @@ export default async function AdminPage() {
       <h1 className="text-2xl font-extrabold tracking-tight">관리</h1>
 
       {schedules.length === 0 && (
-        <Link href="/admin/import" className="block rounded-2xl bg-sky-700 p-4 text-white shadow-sm hover:bg-sky-800">
+        <Link href="/admin/import" className="block rounded-2xl bg-blue-700 p-4 text-white shadow-sm hover:bg-blue-800">
           <b className="block text-lg">엑셀 파일 하나로 한 번에 세팅하기 →</b>
           <span className="text-sm">특별실, 반, 전담 교사, 기초 시간표를 양식 파일로 올려요.</span>
         </Link>
@@ -134,7 +134,7 @@ export default async function AdminPage() {
               </form>
               <div className={ROW_ACTIONS}>
                 {/* 새로 불러오기(전체 페이지)로 열어서 꾸밈 파일이 늘 새로 붙게 */}
-                <a href={`/rooms/${r.id}?kiosk=1`} className="btn-sm text-sky-700 hover:bg-sky-50">
+                <a href={`/rooms/${r.id}?kiosk=1`} className="btn-sm text-blue-700 hover:bg-blue-50">
                   태블릿 화면
                 </a>
                 <form action={deleteRoom}>
@@ -218,7 +218,7 @@ export default async function AdminPage() {
                 <SubmitButton className={SAVE}>저장</SubmitButton>
               </form>
               <div className={ROW_ACTIONS}>
-                <Link href={`/admin/timetable?class=${c.id}`} className="btn-sm text-sky-700 hover:bg-sky-50">
+                <Link href={`/admin/timetable?class=${c.id}`} className="btn-sm text-blue-700 hover:bg-blue-50">
                   시간표
                 </Link>
                 <form action={deleteClass}>
@@ -247,7 +247,7 @@ export default async function AdminPage() {
             {(["elem", "both"] as const).map((m) => (
               <label
                 key={m}
-                className="cursor-pointer rounded-lg px-3 py-2 text-center text-sm font-bold text-slate-600 has-[:checked]:bg-white has-[:checked]:text-sky-800 has-[:checked]:shadow-sm"
+                className="cursor-pointer rounded-lg px-3 py-2 text-center text-sm font-bold text-slate-600 has-[:checked]:bg-white has-[:checked]:text-blue-800 has-[:checked]:shadow-sm"
               >
                 <input type="radio" name="mode" value={m} defaultChecked={school.mode === m} className="sr-only" />
                 {SCHOOL_MODE_LABEL[m]}
@@ -260,7 +260,7 @@ export default async function AdminPage() {
           <div className="overflow-x-auto">
             <div className="grid min-w-[22rem] grid-cols-[3.5rem_1fr_1fr_1fr_1fr] items-center gap-x-1.5 gap-y-1.5 text-sm">
               <span />
-              <span className="col-span-2 rounded-md bg-sky-50 py-1 text-center text-xs font-bold text-sky-800">초등</span>
+              <span className="col-span-2 rounded-md bg-blue-50 py-1 text-center text-xs font-bold text-blue-800">초등</span>
               <span className="col-span-2 rounded-md bg-indigo-50 py-1 text-center text-xs font-bold text-indigo-800">중등</span>
               {periodRows.map((p, i) => {
                 const m = school.middle.find((x) => x.no === i + 1);
@@ -356,7 +356,7 @@ export default async function AdminPage() {
         </p>
         <ul className="space-y-1 text-xs text-slate-500">
           <li>
-            <b className="text-slate-700">특별실 컴퓨터</b>: 컴퓨터가 있는 특별실. <Link href="/pc" className="text-sky-700 underline">특별실 PC 연결</Link>에서 그 컴퓨터에 프로그램을 깔아요. 컴퓨터를 켜면 사용 중, 끄면 사용 완료.
+            <b className="text-slate-700">특별실 컴퓨터</b>: 컴퓨터가 있는 특별실. <Link href="/pc" className="text-blue-700 underline">특별실 PC 연결</Link>에서 그 컴퓨터에 프로그램을 깔아요. 컴퓨터를 켜면 사용 중, 끄면 사용 완료.
           </li>
           <li>
             <b className="text-slate-700">휴대폰</b>: 컴퓨터가 없는 특별실. 예약한 선생님 휴대폰(웹앱)에 알림이 가고, 문 앞 QR을 찍어서도 대답할 수 있어요. 대답이 없으면 서버가 미사용으로 바꿔요.
@@ -374,7 +374,7 @@ export default async function AdminPage() {
                   {CHECK_MODES.map((m) => (
                     <label
                       key={m}
-                      className="cursor-pointer rounded-lg px-2.5 py-1.5 text-sm font-semibold text-slate-600 ring-1 ring-slate-200 has-[:checked]:bg-sky-700 has-[:checked]:text-white has-[:checked]:ring-sky-700"
+                      className="cursor-pointer rounded-lg px-2.5 py-1.5 text-sm font-semibold text-slate-600 ring-1 ring-slate-200 has-[:checked]:bg-blue-700 has-[:checked]:text-white has-[:checked]:ring-blue-700"
                     >
                       <input type="radio" name={`mode:${r.id}`} value={m} defaultChecked={modeOf(checkin, r.id) === m} className="sr-only" />
                       {CHECK_MODE_LABEL[m]}

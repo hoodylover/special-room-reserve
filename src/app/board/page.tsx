@@ -39,7 +39,7 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
         <p className="mt-0.5 text-sm text-slate-500">선생님들이 같이 보는 메모와 공지를 한곳에 모았어요.</p>
       </div>
 
-      <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-200/70 p-1 sm:inline-grid sm:w-96" role="tablist" aria-label="공유 사항 종류">
+      <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-blue-100 p-1 sm:inline-grid sm:w-96" role="tablist" aria-label="공유 사항 종류">
         {(["memo", "notice"] as const).map((k) => (
           <Link
             key={k}
@@ -47,7 +47,7 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
             role="tab"
             aria-selected={tab === k}
             className={`rounded-lg px-3 py-2 text-center text-sm font-bold ${
-              tab === k ? "bg-white text-sky-800 shadow-sm" : "text-slate-600 hover:bg-white/60"
+              tab === k ? "bg-white text-blue-800 shadow-sm" : "text-slate-600 hover:bg-white/60"
             }`}
           >
             {k === "memo" ? "📝" : "📢"} {MEMO_KIND_LABEL[k]}

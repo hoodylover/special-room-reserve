@@ -84,7 +84,7 @@ export default async function Home({
   const noRooms = (
     <p className="grid h-full place-items-center p-4 text-center text-sm text-slate-500">
       <span>
-        등록된 특별실이 없어요. <Link href="/admin" className="font-semibold text-sky-700 underline">관리</Link>에서 추가해 주세요.
+        등록된 특별실이 없어요. <Link href="/admin" className="font-semibold text-blue-700 underline">관리</Link>에서 추가해 주세요.
       </span>
     </p>
   );
@@ -96,7 +96,7 @@ export default async function Home({
       node: schoolDay && periods.length > 0 ? (
         <BellCard elem={elemNow} after={afterNow} mid={both ? pickPeriod(school.middle, now) : null} now={now} />
       ) : (
-        <Link href="/now" className="flex h-full flex-col justify-center bg-gradient-to-br from-violet-700 to-indigo-800 px-4 py-3 text-white">
+        <Link href="/now" className="flex h-full flex-col justify-center bg-gradient-to-br from-blue-600 to-blue-800 px-4 py-3 text-white">
           <span className="text-xs font-bold text-white/70">{isToday ? `지금 ${now}` : formatDateKo(date)}</span>
           <b className="text-xl font-black">{isToday ? "오늘은 수업 없는 날" : "다른 날을 보는 중"}</b>
           <span className="text-xs font-semibold text-white/80">지금 전담 수업 →</span>
@@ -122,7 +122,7 @@ export default async function Home({
           <p className="grid h-full place-items-center text-center text-sm text-slate-500">
             <span>
               지금 상태는 오늘 날짜에서만 보여요.{" "}
-              <Link href="/" className="font-semibold text-sky-700 underline">
+              <Link href="/" className="font-semibold text-blue-700 underline">
                 오늘로
               </Link>
             </span>
@@ -157,7 +157,7 @@ export default async function Home({
         shared.length === 0 ? (
           <p className="grid h-full place-items-center text-center text-sm text-slate-500">
             <span>
-              같이 쓰는 공간이 정해지지 않았어요. <Link href="/admin" className="font-semibold text-sky-700 underline">관리</Link>에서 고를 수 있어요.
+              같이 쓰는 공간이 정해지지 않았어요. <Link href="/admin" className="font-semibold text-blue-700 underline">관리</Link>에서 고를 수 있어요.
             </span>
           </p>
         ) : (
@@ -217,7 +217,7 @@ export default async function Home({
             </ul>
             <p className="border-t border-slate-100 px-4 py-2 text-xs text-slate-500">
               특별실 이름을 누르면 그날 예약을 자세히 보고 고칠 수 있어요. 특별실 컴퓨터에서 사용 여부를 묻게 하려면{" "}
-              <Link href="/pc" className="font-semibold text-sky-700 underline">
+              <Link href="/pc" className="font-semibold text-blue-700 underline">
                 특별실 PC 연결
               </Link>
             </p>
@@ -245,7 +245,7 @@ export default async function Home({
         }
         actions={
           <>
-            <Link href="/now" className="btn-secondary text-violet-800 ring-violet-200 hover:bg-violet-50">
+            <Link href="/now" className="btn-secondary text-blue-800 ring-blue-200 hover:bg-blue-50">
               지금 전담 수업
             </Link>
             <Link href={signedIn ? `/reservations/new?date=${date}` : `/login?next=/reservations/new?date=${date}`} className="btn-primary">
@@ -267,7 +267,7 @@ function BellCard({ elem, after, mid, now }: { elem: PeriodState; after: PeriodS
       label: mid ? "초등" : "지금",
       st: after && after.state !== "after" ? after : elem,
       isAfter: Boolean(afterTime),
-      bg: afterTime ? "from-orange-600 to-amber-700" : "from-violet-700 to-indigo-800",
+      bg: afterTime ? "from-orange-600 to-amber-700" : "from-blue-600 to-blue-800",
     },
     ...(mid ? [{ label: "중등", st: mid, isAfter: false, bg: "from-slate-700 to-slate-900" }] : []),
   ];
@@ -372,12 +372,12 @@ function NowLessons({
   return (
     <div className="space-y-2">
       <p className="text-sm font-bold">
-        <span className="text-violet-700">{period.label}</span>
+        <span className="text-blue-700">{period.label}</span>
         {state !== "in" && <span className="text-slate-500"> (다음)</span>}{" "}
         <span className="font-semibold tabular-nums text-slate-400">
           {period.startTime}–{period.endTime}
         </span>
-        {lessons.length > 0 && <span className="ml-1 rounded-full bg-slate-900 px-2 py-0.5 text-xs text-white">{lessons.length}반</span>}
+        {lessons.length > 0 && <span className="ml-1 rounded-full bg-blue-900 px-2 py-0.5 text-xs text-white">{lessons.length}반</span>}
       </p>
       {lessons.length === 0 ? (
         <p className="text-sm text-slate-500">이 시간에는 전담 수업이 없어요.</p>
@@ -436,7 +436,7 @@ function NowTile({ room, list, now }: { room: Room; list: Reservation[]; now: st
 }
 
 const CHIP: Record<string, string> = {
-  reserved: "bg-sky-50 text-sky-800 ring-sky-200",
+  reserved: "bg-blue-50 text-blue-800 ring-blue-200",
   in_use: "bg-rose-50 text-rose-700 ring-rose-200",
   done: "bg-slate-50 text-slate-500 ring-slate-200",
   unused: "bg-amber-50 text-amber-800 ring-amber-200 line-through",
@@ -504,7 +504,7 @@ function RoomRow({
             </ul>
           )}
           <div className="flex flex-wrap gap-2 px-4 py-2.5">
-            <Link href={`/reservations/new?date=${date}&room=${room.id}`} className="btn-sm text-sky-700 ring-1 ring-inset ring-sky-200 hover:bg-sky-50">
+            <Link href={`/reservations/new?date=${date}&room=${room.id}`} className="btn-sm text-blue-700 ring-1 ring-inset ring-blue-200 hover:bg-blue-50">
               + {room.name} 예약
             </Link>
             <Link href={`/rooms/${room.id}`} className="btn-sm text-slate-600 hover:bg-slate-100">
@@ -540,7 +540,7 @@ function ReservationRow({
           {r.startTime}–{r.endTime}
         </span>
         <StatusBadge status={eff.status} />
-        {r.source === "timetable" && <span className="text-xs font-semibold text-violet-700">시간표</span>}
+        {r.source === "timetable" && <span className="text-xs font-semibold text-blue-700">시간표</span>}
         <span className="text-sm font-medium text-slate-700">{r.roleLabel}</span>
         <span className="text-sm text-slate-500">{r.purpose}</span>
       </div>

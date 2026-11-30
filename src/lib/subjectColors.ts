@@ -1,6 +1,6 @@
 /* 지금 전담 수업 화면과 홈 위젯이 같이 쓰는 과목·학년 색
  * - 과목(전담)만 서로 다른 색으로 구분한다.
- * - 반은 한 가지 색(남회색)의 명암으로: 1학년이 가장 옅고 학년이 올라갈수록 진해진다.
+ * - 반은 파란색 한 가지의 명암으로: 1학년이 가장 옅고 학년이 올라갈수록 진해진다.
  * - 과목이 비어 있는 '전담', '담임 수업'은 과목이 아니라서 회색.
  */
 /* 과목마다 같은 색 (tailwind가 찾을 수 있게 전체 클래스 이름으로). 맨 끝(10번)은 과목 없음 회색 */
@@ -35,14 +35,14 @@ const NEUTRAL = 10;
 /** 과목이 아닌 표시 (과목 칸이 비어 있을 때) */
 const NOT_SUBJECT = ["전담", "담임 수업", "담임", "수업"];
 const KNOWN_SUBJECT: [string, number][] = [
-  ["체육", 0],
+  ["체육", 7],
   ["과학", 2],
   ["미술", 3],
   ["실과", 3],
   ["영어", 4],
-  ["놀이", 5],
+  ["놀이", 9],
   ["음악", 6],
-  ["도서", 7],
+  ["도서", 5],
   ["수학", 8],
   ["정보", 1],
   ["컴퓨터", 1],
@@ -57,18 +57,18 @@ export function colorIndex(text: string): number {
   return h % PALETTE;
 }
 
-/** 반 배지 색: 한 가지 색의 명암 (1학년 옅게 → 6학년 진하게, 중학교 반은 가장 진하게) */
+/** 반 배지 색: 파란색 한 가지의 명암 (1학년 옅게 → 6학년 진하게, 중학교 반은 가장 진하게) */
 const GRADE_SHADE = [
-  "bg-slate-600 text-white", // 학년을 모를 때
-  "bg-slate-200 text-slate-800 ring-1 ring-inset ring-slate-300",
-  "bg-slate-300 text-slate-900",
-  "bg-slate-400 text-slate-950",
-  "bg-slate-500 text-white",
-  "bg-slate-600 text-white",
-  "bg-slate-700 text-white",
+  "bg-blue-600 text-white", // 학년을 모를 때
+  "bg-blue-100 text-blue-900 ring-1 ring-inset ring-blue-200",
+  "bg-blue-200 text-blue-900",
+  "bg-blue-300 text-blue-950",
+  "bg-blue-500 text-white",
+  "bg-blue-600 text-white",
+  "bg-blue-700 text-white",
 ];
 export function gradeBadge(className: string): string {
-  if (/^중|^m/i.test(className)) return "bg-slate-900 text-white";
+  if (/^중|^m/i.test(className)) return "bg-blue-900 text-white";
   const g = Number(className.match(/^(\d+)/)?.[1] ?? 0);
   return GRADE_SHADE[g] ?? GRADE_SHADE[0];
 }

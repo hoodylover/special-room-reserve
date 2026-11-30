@@ -83,7 +83,7 @@ export default async function TimetablePage({
       .filter(Boolean)
       .join(" · ");
 
-  const chip = (active: boolean, color = "bg-sky-700") =>
+  const chip = (active: boolean, color = "bg-blue-700") =>
     `btn-sm ${active ? `${color} text-white` : "ring-1 ring-slate-200"}`;
 
   return (
@@ -91,7 +91,7 @@ export default async function TimetablePage({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-extrabold tracking-tight">기초 시간표</h1>
         <div className="flex gap-2">
-          <Link href="/admin/import" className="btn-sm bg-sky-700 text-white">
+          <Link href="/admin/import" className="btn-sm bg-blue-700 text-white">
             파일로 세팅
           </Link>
           <Link href="/admin" className="btn-sm text-slate-600 ring-1 ring-slate-200">
@@ -134,7 +134,7 @@ export default async function TimetablePage({
             <p className="pt-1 text-xs font-semibold text-slate-500">반별로 보기</p>
             <div className="flex flex-wrap gap-1.5">
               {classes.map((c) => (
-                <Link key={c.id} href={`/admin/timetable?class=${c.id}`} className={chip(view.kind === "class" && c.id === view.id, "bg-violet-700")}>
+                <Link key={c.id} href={`/admin/timetable?class=${c.id}`} className={chip(view.kind === "class" && c.id === view.id, "bg-blue-700")}>
                   {c.name}
                 </Link>
               ))}
@@ -173,18 +173,18 @@ export default async function TimetablePage({
                   );
                   const picked = preDay === d && prePeriod === p.no;
                   return (
-                    <td key={d} className={`p-1 align-top ${picked ? "bg-sky-50" : ""}`}>
+                    <td key={d} className={`p-1 align-top ${picked ? "bg-blue-50" : ""}`}>
                       {cell.map((s) => {
                         const notice = !s.classId;
                         return (
                           <div
                             key={s.id}
                             className={`mb-1 rounded-lg px-2 py-1.5 ring-1 ${
-                              notice ? "bg-slate-50 ring-slate-200" : s.roomId ? "bg-violet-50 ring-violet-200" : "bg-emerald-50 ring-emerald-200"
+                              notice ? "bg-slate-50 ring-slate-200" : s.roomId ? "bg-blue-50 ring-blue-200" : "bg-emerald-50 ring-emerald-200"
                             }`}
                           >
                             <Link href={`/admin/timetable/${s.id}?back=${encodeURIComponent(selfPath)}`} className="block hover:underline">
-                              <p className={`truncate font-bold ${notice ? "text-slate-600" : "text-violet-900"}`}>{title(s)}</p>
+                              <p className={`truncate font-bold ${notice ? "text-slate-600" : "text-blue-900"}`}>{title(s)}</p>
                               {sub(s) && <p className="truncate text-[11px] text-slate-600">{sub(s)}</p>}
                             </Link>
                             <form action={deleteSchedule}>
@@ -199,7 +199,7 @@ export default async function TimetablePage({
                       })}
                       <Link
                         href={`${selfPath}&day=${d}&period=${p.no}#add`}
-                        className={`flex items-center justify-center rounded-lg text-slate-300 hover:bg-sky-50 hover:text-sky-700 ${cell.length ? "h-5 text-sm" : "h-12 text-lg"}`}
+                        className={`flex items-center justify-center rounded-lg text-slate-300 hover:bg-blue-50 hover:text-blue-700 ${cell.length ? "h-5 text-sm" : "h-12 text-lg"}`}
                         aria-label={`${DAY_LABEL[d]} ${p.label}에 배정`}
                       >
                         +
@@ -303,7 +303,7 @@ export default async function TimetablePage({
           <legend className="text-sm font-semibold">요일 (여러 개 가능)</legend>
           <div className="flex flex-wrap gap-2">
             {DAYS.map((d) => (
-              <label key={d} className="flex items-center gap-1.5 rounded-lg px-3 py-2 ring-1 ring-slate-200 has-[:checked]:bg-sky-50 has-[:checked]:ring-sky-400">
+              <label key={d} className="flex items-center gap-1.5 rounded-lg px-3 py-2 ring-1 ring-slate-200 has-[:checked]:bg-blue-50 has-[:checked]:ring-blue-400">
                 <input type="checkbox" name="weekday" value={d} defaultChecked={preDay === d} />
                 {DAY_LABEL[d]}
               </label>
@@ -314,7 +314,7 @@ export default async function TimetablePage({
           <legend className="text-sm font-semibold">교시 (여러 개 가능)</legend>
           <div className="flex flex-wrap gap-2">
             {periods.map((p) => (
-              <label key={p.no} className="flex items-center gap-1.5 rounded-lg px-3 py-2 ring-1 ring-slate-200 has-[:checked]:bg-sky-50 has-[:checked]:ring-sky-400">
+              <label key={p.no} className="flex items-center gap-1.5 rounded-lg px-3 py-2 ring-1 ring-slate-200 has-[:checked]:bg-blue-50 has-[:checked]:ring-blue-400">
                 <input type="checkbox" name="period" value={p.no} defaultChecked={prePeriod === p.no} />
                 {p.label}
               </label>
@@ -361,7 +361,7 @@ export default async function TimetablePage({
         <fieldset className="space-y-1.5">
           <legend className="text-sm font-semibold">
             시간{" "}
-            <Link href="/admin#after-times" className="text-xs font-semibold text-sky-700 underline">
+            <Link href="/admin#after-times" className="text-xs font-semibold text-blue-700 underline">
               방과후 시간 바꾸기
             </Link>
           </legend>
