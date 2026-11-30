@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { LiveRefresh } from "@/components/LiveRefresh";
 import { SetupNotice } from "@/components/SetupNotice";
-import { getSchoolSettings, pickPeriod, type PeriodState } from "@/lib/school";
+import { afterSchoolSlots, getSchoolSettings, pickPeriod, type PeriodState } from "@/lib/school";
 import { load } from "@/lib/store/load";
 import { afterSchoolInstructor, isAfterSchool } from "@/lib/store/types";
 import { nowTimeInSeoul, overlaps, todayInSeoul, toMinutes, weekdayOf } from "@/lib/time";
@@ -54,6 +54,8 @@ export default async function NowPage({
   const afterToday = daySchedules.filter(isAfterSchool).sort((a, b) => a.startTime.localeCompare(b.startTime));
   // 지금 보는 교시 (방과후를 고르면 null)
   const schoolOver = isLive && elemNow.state === "after";
+  // 정규 수업이 끝난 뒤: 관리에서 정한 방과후 시간(1부·2부) 중 지금 / 다음
+  const afterSt = schoolOver ? pickPeriod(afterSchoolSlots(school, periods), now) : null;
   const period: Period | null = wantAfter
     ? null
     : (periods.find((p) => p.no === chosenNo) ??
@@ -110,7 +112,7 @@ export default async function NowPage({
       {/* 지금 몇 교시인지 크게 */}
       {isSchoolDay ? (
         <section className={`grid gap-2 ${both ? "grid-cols-2" : ""}`} aria-label="지금 교시">
-          <NowBanner label={both ? "초등" : null} st={elemNow} now={now} tone="elem" afterNow={schoolOver ? afterToday.filter((s) => s.startTime <= now && now < s.endTime) : []} />
+          <NowBanner label={both ? "초등" : null} st={elemNow} now={now} tone="elem" afterSt={afterSt} afterNow={schoolOver ? afterToday.filter((s) => s.startTime <= now && now < s.endTime) : []} />
           {both && <NowBanner label="중등" st={midNow} now={now} tone="mid" afterNow={[]} />}
         </section>
       ) : (
@@ -265,14 +267,21 @@ function NowBanner({
   now,
   tone,
   afterNow,
+  afterSt = null,
 }: {
   label: string | null;
   st: PeriodState;
   now: string;
   tone: "elem" | "mid";
   afterNow: Schedule[];
+  afterSt?: PeriodState | null;
 }) {
-  const bg = tone === "elem" ? "bg-gradient-to-br from-violet-700 to-indigo-800" : "bg-gradient-to-br from-slate-700 to-slate-900";
+  const bg =
+    tone === "mid"
+      ? "bg-gradient-to-br from-slate-700 to-slate-900"
+      : afterSt?.period
+        ? "bg-gradient-to-br from-orange-600 to-amber-700"
+        : "bg-gradient-to-br from-violet-700 to-indigo-800";
   const p = st.period;
   let big = "";
   let sub = "";
@@ -285,6 +294,15 @@ function NowBanner({
   } else if ((st.state === "break" || st.state === "before") && p) {
     big = st.state === "break" ? "쉬는 시간" : "수업 전";
     sub = `${st.left}분 뒤 ${p.label} 시작`;
+  } else if (afterSt?.period && afterSt.state === "in") {
+    const ap = afterSt.period;
+    big = ap.label;
+    sub = `${ap.startTime}–${ap.endTime} · ${afterSt.left}분 남음` + (afterNow.length ? ` · 방과후 ${afterNow.length}개` : "");
+    const len = toMinutes(ap.endTime) - toMinutes(ap.startTime);
+    pct = Math.round(((len - afterSt.left) / len) * 100);
+  } else if (afterSt?.period) {
+    big = "쉬는 시간";
+    sub = `${afterSt.left}분 뒤 ${afterSt.period.label} 시작`;
   } else {
     big = afterNow.length ? "방과후" : "수업 끝";
     sub = afterNow.length ? `지금 방과후 ${afterNow.length}개` : "오늘 정규 수업이 끝났어요";
@@ -305,7 +323,7 @@ function NowBanner({
       </div>
       <p className="mt-0.5 text-2xl font-black tracking-tight sm:text-3xl">{big}</p>
       <p className="text-xs font-semibold text-white/85 sm:text-sm">{sub}</p>
-      {st.state === "in" && (
+      {(st.state === "in" || afterSt?.state === "in") && (
         <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/20" aria-hidden>
           <div className="h-full rounded-full bg-emerald-300" style={{ width: `${pct}%` }} />
         </div>
@@ -327,7 +345,7 @@ function LessonCard({ s, ctx }: { s: Schedule; ctx: Ctx }) {
         <span className={`shrink-0 rounded-lg px-2 py-1 text-lg font-black leading-none sm:px-2.5 sm:text-xl ${gradeBadge(cls)}`}>{cls}</span>
         <span
           className={`min-w-0 truncate rounded-full px-2 py-1 text-xs font-bold sm:px-2.5 sm:text-sm ${
-            s.roomId ? "bg-violet-600 text-white" : "bg-emerald-100 text-emerald-800"
+            s.roomId ? "bg-slate-800 text-white" : "bg-slate-100 text-slate-700"
           }`}
           title={room}
         >

@@ -8,6 +8,7 @@ import type { Period, Room } from "./types";
  * - mode: 초등 모드(초등 시정만) / 초중등 모드(초등·중등 시정을 나란히)
  * - middle: 중등 시정 (초등 시정은 periods 테이블 그대로)
  * - shared: 같이 쓰는 공간 (시청각실, 민원 면담실 등). 정한 적 없으면 이름으로 찾는다.
+ * - after: 방과후 시간 (1부, 2부 …). 정한 적 없으면 마지막 교시 10분 뒤부터 16:00까지 한 칸.
  */
 export type SchoolMode = "elem" | "both";
 export const SCHOOL_MODE_LABEL: Record<SchoolMode, string> = { elem: "초등 모드", both: "초중등 모드" };
@@ -16,6 +17,7 @@ export interface SchoolSettings {
   mode: SchoolMode;
   middle: Period[];
   shared: number[] | null; // null = 아직 안 정함 → 기본 이름으로
+  after: Period[] | null; // null = 아직 안 정함 → 기본 방과후 시간
 }
 
 const KEY = "school";
@@ -53,18 +55,40 @@ export async function getSchoolSettings(): Promise<SchoolSettings> {
         mode: v.mode === "both" ? "both" : "elem",
         middle: v.middle ? cleanPeriods(v.middle) : DEFAULT_MIDDLE_PERIODS,
         shared: Array.isArray(v.shared) ? v.shared.filter((n) => typeof n === "number") : null,
+        after: Array.isArray(v.after) ? cleanPeriods(v.after) : null,
       };
     }
   } catch (err) {
     console.error(err);
   }
-  return { mode: "elem", middle: DEFAULT_MIDDLE_PERIODS, shared: null };
+  return { mode: "elem", middle: DEFAULT_MIDDLE_PERIODS, shared: null, after: null };
 }
 
 export async function saveSchoolSettings(patch: Partial<SchoolSettings>) {
   const cur = await getSchoolSettings();
   const next = { ...cur, ...patch };
-  await getStore().setSetting(KEY, JSON.stringify({ mode: next.mode, middle: next.middle, shared: next.shared }));
+  await getStore().setSetting(KEY, JSON.stringify({ mode: next.mode, middle: next.middle, shared: next.shared, after: next.after }));
+}
+
+const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const hhmm = (n: number) => `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
+
+/** 방과후 시간 이름: 한 칸이면 "방과후", 여러 칸이면 "방과후 1부", "방과후 2부" … */
+export function afterSlotLabel(no: number, count: number): string {
+  return count > 1 ? `방과후 ${no}부` : "방과후";
+}
+
+/** 방과후 시간 기본값: 마지막 교시 10분 뒤부터 16:00까지 (이미 늦으면 80분) */
+export function defaultAfterSlots(periods: Period[]): Period[] {
+  const start = toMin(periods.at(-1)?.endTime ?? "14:30") + 10;
+  const end = start + 30 <= 16 * 60 ? 16 * 60 : Math.min(start + 80, 23 * 60);
+  return [{ no: 1, label: "방과후", startTime: hhmm(start), endTime: hhmm(end) }];
+}
+
+/** 이 학교의 방과후 시간 (관리에서 정한 것, 없으면 기본값). 이름은 1부·2부로 붙인다. */
+export function afterSchoolSlots(s: SchoolSettings, periods: Period[]): Period[] {
+  const list = s.after && s.after.length > 0 ? s.after : defaultAfterSlots(periods);
+  return list.map((p, i) => ({ ...p, no: i + 1, label: afterSlotLabel(i + 1, list.length) }));
 }
 
 /** 같이 쓰는 공간 목록 (특별실 순서대로) */
@@ -89,10 +113,10 @@ export function pickPeriod(periods: Period[], now: string): PeriodState {
 }
 
 /** 폼에서 start1..end10 읽기 */
-export function periodsFromForm(form: FormData, prefix = ""): { periods: Period[]; bad: number[] } {
+export function periodsFromForm(form: FormData, prefix = "", max = 10): { periods: Period[]; bad: number[] } {
   const periods: Period[] = [];
   const bad: number[] = [];
-  for (let no = 1; no <= 10; no++) {
+  for (let no = 1; no <= max; no++) {
     const s = String(form.get(`${prefix}start${no}`) ?? "");
     const e = String(form.get(`${prefix}end${no}`) ?? "");
     if (!s && !e) continue;

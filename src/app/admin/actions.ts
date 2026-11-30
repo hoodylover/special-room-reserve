@@ -12,9 +12,17 @@ import {
 } from "@/lib/auth";
 import { CHECK_MODES, clampWait, saveCheckinSettings, type CheckMode } from "@/lib/checkin";
 import { forgetScheduled } from "@/lib/schedule";
-import { DEFAULT_MIDDLE_PERIODS, SCHOOL_MODE_LABEL, periodsFromForm, saveSchoolSettings, type SchoolMode } from "@/lib/school";
+import {
+  DEFAULT_MIDDLE_PERIODS,
+  SCHOOL_MODE_LABEL,
+  afterSchoolSlots,
+  getSchoolSettings,
+  periodsFromForm,
+  saveSchoolSettings,
+  type SchoolMode,
+} from "@/lib/school";
 import { getStore } from "@/lib/store";
-import { DEFAULT_PERIODS, afterSchoolTarget } from "@/lib/store/types";
+import { DEFAULT_PERIODS, afterSchoolTarget, isAfterSchool } from "@/lib/store/types";
 import { isValidTime, todayInSeoul } from "@/lib/time";
 import { ConflictError, DuplicateError, NotFoundError } from "@/lib/types";
 
@@ -264,6 +272,54 @@ export async function saveShared(form: FormData) {
   back("/admin#shared", ids.length ? `같이 쓰는 공간 ${ids.length}곳을 저장했어요.` : "같이 쓰는 공간을 모두 뺐어요.");
 }
 
+/**
+ * 방과후 시간 저장 (1부~4부). 다 비우면 기본값(마지막 교시 뒤 ~ 16:00)으로.
+ * move가 켜져 있으면, 예전 시간과 똑같이 넣어 둔 방과후 수업도 새 시간으로 옮긴다.
+ */
+export async function saveAfterTimes(form: FormData) {
+  await requireAdmin();
+  const path = "/admin#after-times";
+  const { periods: slots, bad } = periodsFromForm(form, "a", 4);
+  if (bad.length) fail(path, `방과후 ${bad[0]}부 시작·끝 시각을 확인해 주세요.`);
+  for (let i = 1; i < slots.length; i++) {
+    if (slots[i].startTime < slots[i - 1].endTime) fail(path, `방과후 ${slots[i].no}부가 앞 시간과 겹쳐요. 시각을 확인해 주세요.`);
+  }
+  const store = getStore();
+  const [cur, periods, schedules] = await Promise.all([getSchoolSettings(), store.listPeriods(), store.listSchedules()]);
+  const before = afterSchoolSlots(cur, periods);
+  const nextSettings = { ...cur, after: slots.length ? slots : null };
+  const after = afterSchoolSlots(nextSettings, periods);
+
+  let moved = 0;
+  const stuck: string[] = [];
+  if (form.get("move")) {
+    const today = todayInSeoul();
+    for (let i = 0; i < Math.min(before.length, after.length); i++) {
+      const o = before[i];
+      const n = after[i];
+      if (o.startTime === n.startTime && o.endTime === n.endTime) continue;
+      for (const { id, ...s } of schedules.filter((x) => isAfterSchool(x) && x.startTime === o.startTime && x.endTime === o.endTime)) {
+        try {
+          await store.updateSchedule(id, { ...s, startTime: n.startTime, endTime: n.endTime });
+          await store.deleteFutureScheduled(id, today);
+          moved++;
+        } catch (err) {
+          if (err instanceof ConflictError) stuck.push(`${"월화수목금"[s.weekday - 1]} ${s.note || "방과후"}`);
+          else fail(path, errText(err));
+        }
+      }
+    }
+  }
+  await saveSchoolSettings({ after: nextSettings.after });
+  forgetScheduled();
+  back(
+    path,
+    (slots.length ? `방과후 시간을 ${slots.length}칸으로 저장했어요.` : "방과후 시간을 기본값으로 돌렸어요.") +
+      (moved ? ` 넣어 둔 방과후 수업 ${moved}칸도 새 시간으로 옮겼어요.` : "") +
+      (stuck.length ? ` 다른 수업과 겹쳐서 못 옮긴 칸: ${stuck.join(", ")}` : ""),
+  );
+}
+
 // ───────────── 시간표 ─────────────
 
 /** 시간표 폼에서 공통 칸 읽기. 특별실 칸이 비면 교실(특별실 아님) */
@@ -326,13 +382,23 @@ export async function addAfterSchool(form: FormData) {
   const instructor = String(form.get("instructor") ?? "").trim().slice(0, 20);
   const roomRaw = String(form.get("roomId") ?? "");
   const roomId = roomRaw ? Number(roomRaw) : null;
-  const startTime = String(form.get("startTime") ?? "");
-  const endTime = String(form.get("endTime") ?? "");
+  let startTime = String(form.get("startTime") ?? "");
+  let endTime = String(form.get("endTime") ?? "");
   const weekdays = form.getAll("weekday").map(Number).filter((n) => n >= 1 && n <= 5);
+  // 방과후 시간(1부·2부)을 고르면 그 시각, '직접 입력'이면 적은 시각
+  const slotNo = Number(form.get("slot"));
+  const store = getStore();
+  if (slotNo) {
+    const [school, periods] = await Promise.all([getSchoolSettings(), store.listPeriods()]);
+    const slot = afterSchoolSlots(school, periods).find((x) => x.no === slotNo);
+    if (slot) {
+      startTime = slot.startTime;
+      endTime = slot.endTime;
+    }
+  }
   if (!note) fail(path, "프로그램 이름을 적어 주세요.");
   if (weekdays.length === 0) fail(path, "요일을 하나 이상 골라 주세요.");
   if (!isValidTime(startTime) || !isValidTime(endTime) || startTime >= endTime) fail(path, "시작·끝 시각을 확인해 주세요.");
-  const store = getStore();
   let added = 0;
   const clashes: string[] = [];
   for (const wd of weekdays) {
@@ -368,13 +434,22 @@ export async function updateSchedule(form: FormData) {
   const weekday = Number(form.get("weekday"));
   let startTime = String(form.get("startTime") ?? "");
   let endTime = String(form.get("endTime") ?? "");
-  const periodNo = Number(form.get("period"));
+  const periodRaw = String(form.get("period") ?? "");
+  const periodNo = Number(periodRaw);
   const store = getStore();
   if (periodNo) {
     const p = (await store.listPeriods()).find((x) => x.no === periodNo);
     if (p) {
       startTime = p.startTime;
       endTime = p.endTime;
+    }
+  } else if (/^a\d$/.test(periodRaw)) {
+    // 방과후 시간 (a1 = 방과후 1부)
+    const [school, periods] = await Promise.all([getSchoolSettings(), store.listPeriods()]);
+    const slot = afterSchoolSlots(school, periods).find((x) => x.no === Number(periodRaw.slice(1)));
+    if (slot) {
+      startTime = slot.startTime;
+      endTime = slot.endTime;
     }
   }
   if (!f.classId && !f.target) fail(self, "반을 고르거나 대상(예: 3·4학년)을 적어 주세요.");

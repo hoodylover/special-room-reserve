@@ -2,7 +2,8 @@ import Link from "next/link";
 import { SetupNotice } from "@/components/SetupNotice";
 import { adminConfigured, currentActor } from "@/lib/auth";
 import { CHECK_MODE_LABEL, CHECK_MODES, getCheckinSettings, modeOf } from "@/lib/checkin";
-import { SCHOOL_MODE_LABEL, getSchoolSettings, sharedRooms } from "@/lib/school";
+import { SCHOOL_MODE_LABEL, afterSchoolSlots, afterSlotLabel, getSchoolSettings, sharedRooms } from "@/lib/school";
+import { isAfterSchool } from "@/lib/store/types";
 import { load } from "@/lib/store/load";
 import {
   addClasses,
@@ -12,6 +13,7 @@ import {
   deleteTeacher,
   renameTeacher,
   renameRoom,
+  saveAfterTimes,
   saveCheckin,
   saveShared,
   savePeriods,
@@ -90,6 +92,10 @@ export default async function AdminPage() {
     { ok: schedules.length > 0, text: `시간표 ${schedules.length}칸`, href: "/admin/timetable" },
   ];
   const periodRows = Array.from({ length: 10 }, (_, i) => periods.find((p) => p.no === i + 1) ?? null);
+  // 방과후 시간: 정한 적 없으면 기본값을 첫 줄에 보여 준다
+  const afterSlots = afterSchoolSlots(school, periods);
+  const afterRows = Array.from({ length: 4 }, (_, i) => afterSlots[i] ?? null);
+  const afterLessons = schedules.filter(isAfterSchool);
 
   return (
     <main className="space-y-4">
@@ -282,6 +288,41 @@ export default async function AdminPage() {
               중등 45분 기본값
             </SubmitButton>
           </div>
+        </form>
+      </Card>
+
+      <Card id="after-times" title="방과후 시간">
+        <p className="text-sm text-slate-600">
+          정규 수업이 끝난 뒤 방과후 시간을 적어 두면 홈과 &lsquo;지금 전담 수업&rsquo;에서 그 시간에 <b>방과후</b>로 보여요. 방과후 수업을 넣을 때도 이 시간을 바로 고를 수 있어요.
+          {!school.after && <span className="text-amber-700"> 아직 정하지 않아서 기본값(마지막 교시 뒤 ~ 16:00)이 들어가 있어요.</span>}
+        </p>
+        <form action={saveAfterTimes} className="space-y-3">
+          <div className="grid max-w-md grid-cols-[4.5rem_1fr_1fr_auto] items-center gap-x-1.5 gap-y-1.5 text-sm">
+            <span />
+            <span className="text-center text-xs font-bold text-slate-500">시작</span>
+            <span className="text-center text-xs font-bold text-slate-500">끝</span>
+            <span />
+            {afterRows.map((p, i) => {
+              const n = p ? afterLessons.filter((s) => s.startTime === p.startTime && s.endTime === p.endTime).length : 0;
+              return (
+                <div key={i} className="contents">
+                  <span className="font-semibold text-orange-800">{afterSlotLabel(i + 1, 2)}</span>
+                  <input type="time" name={`astart${i + 1}`} defaultValue={p?.startTime ?? ""} className="field px-1.5 py-1.5" aria-label={`방과후 ${i + 1}부 시작`} />
+                  <input type="time" name={`aend${i + 1}`} defaultValue={p?.endTime ?? ""} className="field px-1.5 py-1.5" aria-label={`방과후 ${i + 1}부 끝`} />
+                  <span className="w-14 text-xs text-slate-500">{n > 0 && `수업 ${n}칸`}</span>
+                </div>
+              );
+            })}
+          </div>
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" name="move" defaultChecked className="mt-1" />
+            <span>
+              이미 넣은 방과후 수업도 바뀐 시간으로 같이 옮기기
+              <span className="block text-xs text-slate-500">예전 시간과 똑같이 넣은 수업만 옮겨요. 따로 시각을 적어 넣은 수업은 그대로예요.</span>
+            </span>
+          </label>
+          <p className="text-xs text-slate-500">한 칸만 쓰면 &lsquo;방과후&rsquo;, 여러 칸이면 &lsquo;방과후 1부·2부&rsquo;로 보여요. 안 쓰는 칸은 비워 두세요. 다 비우고 저장하면 기본값으로 돌아가요.</p>
+          <SubmitButton className="btn-primary">방과후 시간 저장</SubmitButton>
         </form>
       </Card>
 
