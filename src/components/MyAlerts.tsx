@@ -141,7 +141,7 @@ export function MyAlerts() {
         <button
           type="button"
           onClick={async () => setPerm(await Notification.requestPermission())}
-          className="w-full rounded-xl bg-sky-50 px-4 py-2.5 text-sm font-semibold text-sky-800 ring-1 ring-sky-200 hover:bg-sky-100"
+          className="w-full rounded-xl bg-blue-50 px-4 py-2.5 text-sm font-semibold text-blue-800 ring-1 ring-blue-200 hover:bg-blue-100"
         >
           🔔 내 특별실 시간 알림 켜기
         </button>

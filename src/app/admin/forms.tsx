@@ -88,7 +88,7 @@ export function ReissueButton({ id, name }: { id: number; name: string }) {
       {state.issued?.[0] ? (
         <span className="px-3 font-mono text-base font-bold tracking-widest text-amber-800">{state.issued[0].code}</span>
       ) : (
-        <SubmitButton className="btn-sm text-sky-700 hover:bg-sky-50" pendingText="만드는 중" doneText={null} disabled={pending}>
+        <SubmitButton className="btn-sm text-blue-700 hover:bg-blue-50" pendingText="만드는 중" doneText={null} disabled={pending}>
           코드 새로 만들기
         </SubmitButton>
       )}

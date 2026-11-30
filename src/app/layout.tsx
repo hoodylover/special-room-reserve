@@ -21,7 +21,7 @@ const STYLE_CHECK = `addEventListener("load",function(){setTimeout(function(){va
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="ko">
-      <body className="min-h-dvh bg-slate-50 text-slate-900 antialiased">
+      <body className="min-h-dvh bg-blue-50/60 text-slate-900 antialiased">
         <div className="page-wrap mx-auto max-w-4xl px-4 pb-16 pt-4">
           <TopBar />
           <div id="page">{children}</div>

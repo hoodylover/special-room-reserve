@@ -81,7 +81,7 @@ export function CodeForm({
                   }}
                   className={`h-14 rounded-2xl text-xl font-bold active:scale-95 ${
                     k === "확인"
-                      ? "bg-sky-700 text-white disabled:opacity-40"
+                      ? "bg-blue-700 text-white disabled:opacity-40"
                       : k === "지움"
                         ? "bg-slate-100 text-base text-slate-600"
                         : "bg-slate-50 ring-1 ring-slate-200"

@@ -13,7 +13,7 @@ export default async function PcSetupPage({ searchParams }: { searchParams: Prom
   return (
     <main className="space-y-4">
       <header>
-        <Link href="/" className="text-sm font-semibold text-sky-700">← 특별실 현황</Link>
+        <Link href="/" className="text-sm font-semibold text-blue-700">← 특별실 현황</Link>
         <h1 className="mt-2 text-2xl font-extrabold tracking-tight">특별실 PC 연결</h1>
         <p className="mt-1 text-sm text-slate-500">
           특별실 컴퓨터에서 수업 시작 때 &ldquo;실제 사용하십니까?&rdquo;를 묻는 화면이에요. 두 번 대답이 없으면 그
@@ -46,11 +46,11 @@ export default async function PcSetupPage({ searchParams }: { searchParams: Prom
               </span>
               <span className="flex flex-wrap justify-end gap-2">
                 {keyOk && (
-                  <a href={withKey(`/api/pc/install?room=${room.id}`)} className="btn-sm bg-sky-700 text-white hover:bg-sky-800">
+                  <a href={withKey(`/api/pc/install?room=${room.id}`)} className="btn-sm bg-blue-700 text-white hover:bg-blue-800">
                     설치 파일 받기
                   </a>
                 )}
-                <Link href={withKey(`/pc/${room.id}`)} className="btn-sm text-sky-700 ring-1 ring-inset ring-sky-200 hover:bg-sky-50">
+                <Link href={withKey(`/pc/${room.id}`)} className="btn-sm text-blue-700 ring-1 ring-inset ring-blue-200 hover:bg-blue-50">
                   브라우저로 쓰기
                 </Link>
               </span>

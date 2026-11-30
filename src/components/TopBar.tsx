@@ -38,7 +38,7 @@ export async function TopBar() {
             </form>
           </>
         ) : (
-          <Link href="/login" className="btn-sm bg-sky-700 text-white hover:bg-sky-800">
+          <Link href="/login" className="btn-sm bg-blue-700 text-white hover:bg-blue-800">
             교사 코드로 들어가기
           </Link>
         )}

@@ -158,7 +158,7 @@ export function PcCheck({
       {asking && askingRes && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4" role="dialog" aria-modal="true" aria-labelledby="ask-title">
           <div className="w-full max-w-md rounded-3xl bg-white p-6 text-center shadow-2xl">
-            <p className="text-sm font-semibold text-sky-700">
+            <p className="text-sm font-semibold text-blue-700">
               {roomName} · {askingRes.startTime}–{askingRes.endTime}
             </p>
             <h2 id="ask-title" className="mt-2 text-2xl font-extrabold">실제 사용하십니까?</h2>
@@ -166,7 +166,7 @@ export function PcCheck({
               {askingRes.roleLabel} · {askingRes.purpose}
             </p>
             <div className="mt-5 grid grid-cols-2 gap-3">
-              <button className="rounded-2xl bg-sky-700 py-4 text-lg font-bold text-white hover:bg-sky-800" onClick={() => send("confirm", asking.id)}>
+              <button className="rounded-2xl bg-blue-700 py-4 text-lg font-bold text-white hover:bg-blue-800" onClick={() => send("confirm", asking.id)}>
                 네, 사용해요
               </button>
               <button className="rounded-2xl bg-slate-100 py-4 text-lg font-bold text-slate-700 hover:bg-slate-200" onClick={() => send("unused", asking.id)}>

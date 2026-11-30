@@ -74,7 +74,7 @@ export function SharedRooms({
                     ))}
                   <Link
                     href={`/reservations/new?date=${date}&room=${room.id}`}
-                    className="btn-sm px-2 py-0.5 text-xs text-sky-700 ring-1 ring-inset ring-sky-200 hover:bg-sky-50"
+                    className="btn-sm px-2 py-0.5 text-xs text-blue-700 ring-1 ring-inset ring-blue-200 hover:bg-blue-50"
                   >
                     + 예약
                   </Link>
@@ -88,7 +88,7 @@ export function SharedRooms({
                 {periods.map((p) => (
                   <span
                     key={`e${p.no}`}
-                    className="absolute top-0 h-4 border-x-2 border-slate-50 bg-sky-200 text-center text-[10px] font-bold leading-4 text-sky-800"
+                    className="absolute top-0 h-4 border-x-2 border-slate-50 bg-blue-200 text-center text-[10px] font-bold leading-4 text-blue-800"
                     style={{ left: pos(p.startTime), width: width(p.startTime, p.endTime) }}
                     title={`${middle.length ? "초등 " : ""}${p.label} ${p.startTime}–${p.endTime}`}
                   >
@@ -156,7 +156,7 @@ export function SharedRooms({
       {middle.length > 0 && (
         <p className="flex items-center gap-3 text-[11px] text-slate-500">
           <span className="flex items-center gap-1">
-            <span className="size-2.5 rounded-sm bg-sky-200" /> 초등 교시
+            <span className="size-2.5 rounded-sm bg-blue-200" /> 초등 교시
           </span>
           <span className="flex items-center gap-1">
             <span className="size-2.5 rounded-sm bg-indigo-200" /> 중등 교시
