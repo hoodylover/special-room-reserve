@@ -15,6 +15,19 @@ body:has(.kiosk-root) {
   overflow: hidden;
 }
 
+/* 홈 위젯 대시보드: 넓은 화면을 다 쓰고, 태블릿·컴퓨터에서는 아래 여백 없이 한 화면에 */
+body:has(.dash-root) .page-wrap {
+  max-width: 1680px;
+}
+@media (min-width: 768px) {
+  body:has(.dash-root) .page-wrap {
+    padding-bottom: 0;
+  }
+  body:has(.dash-root) nav {
+    margin-bottom: 0.75rem;
+  }
+}
+
 /* 다른 화면으로 넘어가는 중이면 지금 화면 대신 스켈레톤 (NavSkeleton) */
 body[data-nav-pending] #page {
   display: none;

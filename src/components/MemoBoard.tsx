@@ -37,7 +37,9 @@ export function MemoBoard({
   actor,
   returnTo,
   broken,
+  bare = false,
 }: {
+  bare?: boolean; // 홈 위젯 안: 카드 테두리와 제목 없이
   memos: Memo[];
   rooms: Room[];
   actor: Actor;
@@ -49,11 +51,17 @@ export function MemoBoard({
   const roomName = (id: number | null) => rooms.find((r) => r.id === id)?.name ?? "";
 
   return (
-    <section id="memos" aria-label="메모 패드" className="scroll-mt-4 space-y-2.5 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-200">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-base font-extrabold">📝 메모 패드</h2>
-        <span className="text-xs text-slate-400">{memos.length > 0 && `${memos.length}장`}</span>
-      </div>
+    <section
+      id="memos"
+      aria-label="메모 패드"
+      className={bare ? "scroll-mt-4 space-y-2.5" : "scroll-mt-4 space-y-2.5 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-200"}
+    >
+      {!bare && (
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-extrabold">📝 메모 패드</h2>
+          <span className="text-xs text-slate-400">{memos.length > 0 && `${memos.length}장`}</span>
+        </div>
+      )}
 
       {broken ? (
         <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 ring-1 ring-amber-200">
@@ -109,7 +117,7 @@ export function MemoBoard({
       )}
 
       {memos.length > 0 && (
-        <ul className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2">
+        <ul className={bare ? "grid grid-cols-1 gap-2 @sm:grid-cols-2 @3xl:grid-cols-3" : "grid grid-cols-1 gap-2 min-[420px]:grid-cols-2"}>
           {memos.map((m, i) => (
             <li
               key={m.id}

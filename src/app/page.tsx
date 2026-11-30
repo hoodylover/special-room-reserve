@@ -1,5 +1,7 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { changeStatus } from "./actions";
+import { Dashboard, type WidgetView } from "@/components/Dashboard";
 import { DatePicker } from "@/components/DatePicker";
 import { LiveRefresh } from "@/components/LiveRefresh";
 import { MemoBoard } from "@/components/MemoBoard";
@@ -8,13 +10,16 @@ import { SharedRooms } from "@/components/SharedRooms";
 import { SetupNotice } from "@/components/SetupNotice";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SubmitButton } from "@/components/SubmitButton";
+import { COOKIE, parseLayout, type WidgetId } from "@/lib/dashboard";
 import { canManage, currentActor, type Actor } from "@/lib/auth";
 import { ensureScheduled } from "@/lib/schedule";
 import { getSchoolSettings, pickPeriod, sharedRooms, type PeriodState } from "@/lib/school";
 import { effectiveStatus, roomNow } from "@/lib/status";
 import { load } from "@/lib/store/load";
-import { formatClock, formatDateKo, isValidDate, nowTimeInSeoul, shiftDate, todayInSeoul, weekdayOf } from "@/lib/time";
-import type { Memo, Reservation, Room } from "@/lib/types";
+import { isAfterSchool } from "@/lib/store/types";
+import { SUBJECT_COLORS, colorIndex, gradeBadge } from "@/lib/subjectColors";
+import { formatClock, formatDateKo, isValidDate, nowTimeInSeoul, overlaps, shiftDate, todayInSeoul, toMinutes, weekdayOf } from "@/lib/time";
+import type { Memo, Period, Reservation, Room, Schedule, SchoolClass, Teacher } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -47,6 +52,9 @@ export default async function Home({
       store.listSchedules(),
       getSchoolSettings(),
       memos,
+      store.listClasses(),
+      store.listTeachers(),
+      cookies().then((c) => c.get(COOKIE)?.value),
     ]);
   });
   if (!loaded.ok) {
@@ -57,7 +65,7 @@ export default async function Home({
       </main>
     );
   }
-  const [rooms, reservations, actor, periods, schedules, school, memos] = loaded.data;
+  const [rooms, reservations, actor, periods, schedules, school, memos, classes, teachers, layoutCookie] = loaded.data;
   const weekday = weekdayOf(date);
   const shared = sharedRooms(school, rooms);
   const both = school.mode === "both";
@@ -66,49 +74,90 @@ export default async function Home({
   const byRoom = new Map<number, Reservation[]>();
   for (const r of reservations) byRoom.set(r.roomId, [...(byRoom.get(r.roomId) ?? []), r]);
   const signedIn = Boolean(actor.teacher || actor.isAdmin);
+  const schoolDay = isToday && weekday <= 5;
+  const elemNow = pickPeriod(periods, now);
 
-  return (
-    <main className="space-y-4">
-      <LiveRefresh date={date} />
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">특별실 현황</h1>
-          <p className="mt-0.5 text-sm text-slate-500">빈 특별실을 누르면 바로 쓸 수 있어요.</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Link href="/now" className="btn-secondary text-violet-800 ring-violet-200 hover:bg-violet-50">
-            지금 전담 수업
-          </Link>
-          <Link href={signedIn ? `/reservations/new?date=${date}` : `/login?next=/reservations/new?date=${date}`} className="btn-primary">
-            + 예약
-          </Link>
-        </div>
-      </header>
+  const noRooms = (
+    <p className="grid h-full place-items-center p-4 text-center text-sm text-slate-500">
+      <span>
+        등록된 특별실이 없어요. <Link href="/admin" className="font-semibold text-sky-700 underline">관리</Link>에서 추가해 주세요.
+      </span>
+    </p>
+  );
 
-      {actor.teacher && <MyAlerts />}
-
-      {isToday && weekday <= 5 && periods.length > 0 && (
-        <BellStrip elem={pickPeriod(periods, now)} mid={both ? pickPeriod(school.middle, now) : null} />
-      )}
-
-      {rooms.length === 0 && (
-        <p className="rounded-2xl bg-white p-6 text-center text-slate-500 ring-1 ring-slate-200">
-          등록된 특별실이 없어요. <Link href="/admin" className="font-semibold text-sky-700 underline">관리</Link>에서 추가해 주세요.
-        </p>
-      )}
-
-      {/* 지금 상태: 색깔 타일 (오늘만) */}
-      {isToday && rooms.length > 0 && (
-        <section aria-label="지금 상태" className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4">
-          {rooms.map((room) => (
-            <NowTile key={room.id} room={room} list={byRoom.get(room.id) ?? []} now={now} />
-          ))}
-        </section>
-      )}
-
-      {rooms.length > 0 && (
-        <div className={`grid items-start gap-3 ${shared.length > 0 ? "md:grid-cols-2" : ""}`}>
+  const widgets: Record<WidgetId, WidgetView> = {
+    bell: {
+      title: "지금 교시",
+      bare: true,
+      node: schoolDay && periods.length > 0 ? (
+        <BellCard elem={elemNow} mid={both ? pickPeriod(school.middle, now) : null} now={now} />
+      ) : (
+        <Link href="/now" className="flex h-full flex-col justify-center bg-gradient-to-br from-violet-700 to-indigo-800 px-4 py-3 text-white">
+          <span className="text-xs font-bold text-white/70">{isToday ? `지금 ${now}` : formatDateKo(date)}</span>
+          <b className="text-xl font-black">{isToday ? "오늘은 수업 없는 날" : "다른 날을 보는 중"}</b>
+          <span className="text-xs font-semibold text-white/80">지금 전담 수업 →</span>
+        </Link>
+      ),
+    },
+    rooms: {
+      title: (
+        <>
+          특별실 현황 <span className="text-xs font-semibold text-slate-400">{isToday ? `지금 ${now}` : "오늘 화면에서 보여요"}</span>
+        </>
+      ),
+      node:
+        rooms.length === 0 ? (
+          noRooms
+        ) : isToday ? (
+          <div className="grid min-h-full grid-cols-2 [grid-auto-rows:minmax(4.75rem,1fr)] gap-2 @md:grid-cols-3 @2xl:grid-cols-4 @5xl:grid-cols-6">
+            {rooms.map((room) => (
+              <NowTile key={room.id} room={room} list={byRoom.get(room.id) ?? []} now={now} />
+            ))}
+          </div>
+        ) : (
+          <p className="grid h-full place-items-center text-center text-sm text-slate-500">
+            <span>
+              지금 상태는 오늘 날짜에서만 보여요.{" "}
+              <Link href="/" className="font-semibold text-sky-700 underline">
+                오늘로
+              </Link>
+            </span>
+          </p>
+        ),
+    },
+    lessons: {
+      title: "지금 전담 수업",
+      link: { href: "/now", label: "크게 보기 →" },
+      node: (
+        <NowLessons
+          period={schoolDay && elemNow.state !== "after" ? elemNow.period : null}
+          state={elemNow.state}
+          schedules={schedules.filter((s) => s.weekday === weekday)}
+          rooms={rooms}
+          classes={classes}
+          teachers={teachers}
+          hasTimetable={schedules.length > 0}
+        />
+      ),
+    },
+    shared: {
+      title: (
+        <>
+          <span className="rounded-md bg-amber-500 px-1.5 py-0.5 text-xs text-white">공용</span>
+          같이 쓰는 공간 {isToday ? "오늘" : ""}
+        </>
+      ),
+      tone: "ring-amber-200",
+      node:
+        shared.length === 0 ? (
+          <p className="grid h-full place-items-center text-center text-sm text-slate-500">
+            <span>
+              같이 쓰는 공간이 정해지지 않았어요. <Link href="/admin" className="font-semibold text-sky-700 underline">관리</Link>에서 고를 수 있어요.
+            </span>
+          </p>
+        ) : (
           <SharedRooms
+            bare
             rooms={shared}
             byRoom={byRoom}
             notices={notices}
@@ -118,79 +167,184 @@ export default async function Home({
             isToday={isToday}
             now={now}
           />
-          <MemoBoard memos={memos.list} rooms={rooms} actor={actor} returnTo={returnTo} broken={!memos.ok} />
+        ),
+    },
+    memos: {
+      title: (
+        <>
+          📝 메모 패드 <span className="text-xs font-semibold text-slate-400">{memos.list.length > 0 && `${memos.list.length}장`}</span>
+        </>
+      ),
+      node: <MemoBoard bare memos={memos.list} rooms={rooms} actor={actor} returnTo={returnTo} broken={!memos.ok} />,
+    },
+    list: {
+      title: "예약 목록",
+      bare: true,
+      node:
+        rooms.length === 0 ? (
+          noRooms
+        ) : (
+          <div>
+            <div className="sticky top-0 z-10 border-b border-slate-100 bg-white">
+              <DatePicker
+                date={date}
+                label={`${formatDateKo(date)}${isToday ? " · 오늘" : ""}`}
+                prev={shiftDate(date, -1)}
+                next={shiftDate(date, 1)}
+                today={today}
+              />
+            </div>
+            <ul className="divide-y divide-slate-100">
+              {rooms.map((room) => (
+                <RoomRow key={room.id} room={room} date={date} today={today} now={now} list={byRoom.get(room.id) ?? []} actor={actor} />
+              ))}
+            </ul>
+            <p className="border-t border-slate-100 px-4 py-2 text-xs text-slate-500">
+              특별실 이름을 누르면 그날 예약을 자세히 보고 고칠 수 있어요. 특별실 컴퓨터에서 사용 여부를 묻게 하려면{" "}
+              <Link href="/pc" className="font-semibold text-sky-700 underline">
+                특별실 PC 연결
+              </Link>
+            </p>
+          </div>
+        ),
+    },
+  };
+
+  return (
+    <main>
+      <LiveRefresh date={date} />
+      {actor.teacher && (
+        <div className="mb-3">
+          <MyAlerts />
         </div>
       )}
-
-      {rooms.length > 0 && (
-        <section aria-label="날짜별 일정" className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
-          <DatePicker
-            date={date}
-            label={`${formatDateKo(date)}${isToday ? " · 오늘" : ""}`}
-            prev={shiftDate(date, -1)}
-            next={shiftDate(date, 1)}
-            today={today}
-          />
-          <ul className="divide-y divide-slate-100 border-t border-slate-100">
-            {rooms.map((room) => (
-              <RoomRow
-                key={room.id}
-                room={room}
-                date={date}
-                today={today}
-                now={now}
-                list={byRoom.get(room.id) ?? []}
-                actor={actor}
-              />
-            ))}
-          </ul>
-          <p className="border-t border-slate-100 px-4 py-2 text-xs text-slate-500">
-            특별실 이름을 누르면 그날 예약을 자세히 보고 고칠 수 있어요.
-          </p>
-        </section>
-      )}
-
-      <p className="text-center text-xs text-slate-500">
-        특별실 컴퓨터에서 수업 시작 때 사용 여부를 묻게 하려면{" "}
-        <Link href="/pc" className="font-semibold text-sky-700 underline">
-          특별실 PC 연결
-        </Link>
-      </p>
+      <Dashboard
+        initial={parseLayout(layoutCookie)}
+        widgets={widgets}
+        head={
+          <>
+            <h1 className="text-2xl font-extrabold tracking-tight">특별실 현황</h1>
+            <p className="mt-0.5 hidden text-sm text-slate-500 sm:block">빈 특별실을 누르면 바로 쓸 수 있어요.</p>
+          </>
+        }
+        actions={
+          <>
+            <Link href="/now" className="btn-secondary text-violet-800 ring-violet-200 hover:bg-violet-50">
+              지금 전담 수업
+            </Link>
+            <Link href={signedIn ? `/reservations/new?date=${date}` : `/login?next=/reservations/new?date=${date}`} className="btn-primary">
+              + 예약
+            </Link>
+          </>
+        }
+      />
     </main>
   );
 }
 
-/** 지금 몇 교시인지 한 줄 (초중등 모드면 중등도) */
-function BellStrip({ elem, mid }: { elem: PeriodState; mid: PeriodState | null }) {
-  const text = (st: PeriodState) => {
-    if (st.state === "in" && st.period) return { big: st.period.label, small: `${st.left}분 남음` };
-    if ((st.state === "break" || st.state === "before") && st.period)
-      return { big: st.state === "break" ? "쉬는 시간" : "수업 전", small: `${st.left}분 뒤 ${st.period.label}` };
-    return { big: "수업 끝", small: "" };
-  };
-  const items = [{ label: mid ? "초등" : "지금", st: elem, cls: "text-violet-700" }, ...(mid ? [{ label: "중등", st: mid, cls: "text-indigo-700" }] : [])];
+/** 지금 몇 교시인지 크게 (초중등 모드면 중등도 나란히) */
+function BellCard({ elem, mid, now }: { elem: PeriodState; mid: PeriodState | null; now: string }) {
+  const items = [
+    { label: mid ? "초등" : "지금", st: elem, bg: "from-violet-700 to-indigo-800" },
+    ...(mid ? [{ label: "중등", st: mid, bg: "from-slate-700 to-slate-900" }] : []),
+  ];
   return (
-    <Link
-      href="/now"
-      className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-2xl bg-white px-4 py-2.5 shadow-sm ring-1 ring-slate-200 hover:bg-slate-50"
-    >
-      {items.map(({ label, st, cls }) => {
-        const t = text(st);
+    <Link href="/now" className="flex h-full">
+      {items.map(({ label, st, bg }) => {
+        const p = st.period;
+        let big = "수업 끝";
+        let sub = "오늘 정규 수업이 끝났어요";
+        let pct = 0;
+        if (st.state === "in" && p) {
+          big = p.label;
+          sub = `${st.left}분 남음 · ${p.startTime}–${p.endTime}`;
+          const len = toMinutes(p.endTime) - toMinutes(p.startTime);
+          pct = Math.round(((len - st.left) / len) * 100);
+        } else if ((st.state === "break" || st.state === "before") && p) {
+          big = st.state === "break" ? "쉬는 시간" : "수업 전";
+          sub = `${st.left}분 뒤 ${p.label}`;
+        }
         return (
-          <span key={label} className="flex items-baseline gap-1.5">
-            <span className="text-xs font-bold text-slate-500">{label}</span>
-            <b className={`text-lg font-extrabold ${cls}`}>{t.big}</b>
-            {st.period && st.state === "in" && (
-              <span className="text-xs tabular-nums text-slate-500">
-                {st.period.startTime}–{st.period.endTime}
+          <span key={label} className={`flex min-w-0 flex-1 flex-col justify-center bg-gradient-to-br px-3 py-2 text-white @md:px-4 ${bg}`}>
+            <span className="text-xs font-bold text-white/70">
+              {label} · {now}
+            </span>
+            <b className="truncate text-lg font-black tracking-tight @xs:text-xl @md:text-2xl">{big}</b>
+            <span className="truncate text-xs font-semibold text-white/85">{sub}</span>
+            {st.state === "in" && (
+              <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-white/20" aria-hidden>
+                <span className="block h-full rounded-full bg-emerald-300" style={{ width: `${pct}%` }} />
               </span>
             )}
-            {t.small && <span className="text-xs font-semibold text-slate-600">· {t.small}</span>}
           </span>
         );
       })}
-      <span className="ml-auto text-xs font-bold text-violet-700">지금 전담 수업 →</span>
     </Link>
+  );
+}
+
+/** 지금(또는 다음) 교시의 전담 수업을 작은 카드로 */
+function NowLessons({
+  period,
+  state,
+  schedules,
+  rooms,
+  classes,
+  teachers,
+  hasTimetable,
+}: {
+  period: Period | null;
+  state: PeriodState["state"];
+  schedules: Schedule[];
+  rooms: Room[];
+  classes: SchoolClass[];
+  teachers: Teacher[];
+  hasTimetable: boolean;
+}) {
+  const nameOf = (list: { id: number; name: string }[], id: number | null) => list.find((x) => x.id === id)?.name ?? "";
+  const empty = (text: string) => <p className="grid h-full place-items-center text-center text-sm text-slate-500">{text}</p>;
+  if (!hasTimetable) return empty("아직 기초 시간표가 없어요. 관리 → 시간표 파일로 세팅에서 올려 주세요.");
+  if (!period) return empty("지금은 정규 수업 시간이 아니에요.");
+  const lessons = schedules
+    .filter((s) => s.classId && !isAfterSchool(s) && overlaps(s.startTime, s.endTime, period.startTime, period.endTime))
+    .sort((a, b) => nameOf(classes, a.classId).localeCompare(nameOf(classes, b.classId), "ko", { numeric: true }));
+  return (
+    <div className="space-y-2">
+      <p className="text-sm font-bold">
+        <span className="text-violet-700">{period.label}</span>
+        {state !== "in" && <span className="text-slate-500"> (다음)</span>}{" "}
+        <span className="font-semibold tabular-nums text-slate-400">
+          {period.startTime}–{period.endTime}
+        </span>
+        {lessons.length > 0 && <span className="ml-1 rounded-full bg-slate-900 px-2 py-0.5 text-xs text-white">{lessons.length}반</span>}
+      </p>
+      {lessons.length === 0 ? (
+        <p className="text-sm text-slate-500">이 시간에는 전담 수업이 없어요.</p>
+      ) : (
+        <ul className="grid grid-cols-1 gap-1.5 @xs:grid-cols-2 @2xl:grid-cols-3">
+          {lessons.map((s) => {
+            const cls = nameOf(classes, s.classId);
+            const subject = s.note || (s.teacherId ? "전담" : "담임 수업");
+            const room = s.roomId ? nameOf(rooms, s.roomId) : s.place || "교실";
+            const teacher = nameOf(teachers, s.teacherId);
+            return (
+              <li key={s.id} className="flex items-center gap-2 rounded-xl bg-slate-50 p-1.5 ring-1 ring-slate-200">
+                <span className={`shrink-0 rounded-lg px-1.5 py-1 text-sm font-black leading-none ${gradeBadge(cls)}`}>{cls}</span>
+                <span className="min-w-0 flex-1">
+                  <b className={`inline-block max-w-full truncate rounded px-1.5 text-sm ring-1 ring-inset ${SUBJECT_COLORS[colorIndex(subject)]}`}>
+                    {subject}
+                  </b>
+                  <span className="block truncate text-xs text-slate-500">
+                    {s.roomId ? "📍" : "🏫"} {room}
+                    {teacher && ` · ${teacher}`}
+                  </span>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -200,20 +354,20 @@ function NowTile({ room, list, now }: { room: Room; list: Reservation[]; now: st
   return (
     <Link
       href={`/rooms/${room.id}`}
-      className={`flex min-h-24 flex-col justify-between gap-2 rounded-2xl p-3.5 text-white shadow-sm transition active:scale-[0.98] ${
+      className={`flex min-h-20 min-w-0 flex-col justify-between gap-1 rounded-xl p-2.5 text-white @lg:p-3 shadow-sm transition active:scale-[0.98] ${
         busy ? "bg-rose-600 hover:bg-rose-700" : "bg-emerald-600 hover:bg-emerald-700"
       }`}
     >
-      <span className="text-lg font-extrabold">{room.name}</span>
+      <span className="truncate text-base font-extrabold @lg:text-lg">{room.name}</span>
       {busy ? (
-        <span className="text-sm leading-snug">
-          <b className="block text-base">사용 중 · {s.current.endTime}까지</b>
-          {s.current.roleLabel}
+        <span className="min-w-0 text-xs leading-snug @lg:text-sm">
+          <b className="block truncate text-sm @lg:text-base">사용 중 · {s.current.endTime}까지</b>
+          <span className="block truncate">{s.current.roleLabel}</span>
         </span>
       ) : (
-        <span className="text-sm leading-snug">
-          <b className="block text-base">비어 있음 · 바로 사용</b>
-          {s.next ? `다음 ${s.next.startTime} ${s.next.roleLabel}` : "오늘 남은 예약 없음"}
+        <span className="min-w-0 text-xs leading-snug @lg:text-sm">
+          <b className="block truncate text-sm @lg:text-base">비어 있음 · 바로 사용</b>
+          <span className="block truncate">{s.next ? `다음 ${s.next.startTime} ${s.next.roleLabel}` : "오늘 남은 예약 없음"}</span>
         </span>
       )}
     </Link>
@@ -264,7 +418,7 @@ function RoomRow({
                     <span
                       key={r.id}
                       title={`${r.startTime}–${r.endTime} ${r.roleLabel} ${r.purpose}`}
-                      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${CHIP[eff.status]}`}
+                      className={`inline-flex max-w-full items-center gap-1 overflow-hidden whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${CHIP[eff.status]}`}
                     >
                       {eff.status === "in_use" && <span className="size-1.5 animate-pulse rounded-full bg-rose-500" aria-hidden />}
                       {r.startTime}–{r.endTime}
