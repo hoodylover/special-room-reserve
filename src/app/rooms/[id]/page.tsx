@@ -35,10 +35,9 @@ export default async function RoomScreen({
   const now = nowTimeInSeoul();
 
   const loaded = await load(async (store) => {
-    await ensureScheduled(today);
     return Promise.all([
       store.listRooms(),
-      store.listReservations(today),
+      ensureScheduled(today).then(() => store.listReservations(today)),
       store.listPeriods(),
       currentActor(),
       getCheckinSettings(),

@@ -35,7 +35,8 @@ export default async function Home({
   const now = nowTimeInSeoul();
 
   const loaded = await load(async (store) => {
-    await ensureScheduled(date);
+    // 그날 예약 목록만 시간표 → 예약 만들기를 기다리면 된다. 나머지는 처음부터 동시에 불러온다.
+    const reservations = ensureScheduled(date).then(() => store.listReservations(date));
     // 메모 테이블이 아직 없어도(마이그레이션 전) 홈은 그대로 보이게
     const memos = store.listMemos(40).then(
       (m) => ({ ok: true as const, list: m }),
@@ -46,7 +47,7 @@ export default async function Home({
     );
     return Promise.all([
       store.listRooms(),
-      store.listReservations(date),
+      reservations,
       currentActor(),
       store.listPeriods(),
       store.listSchedules(),

@@ -20,15 +20,12 @@ export function forgetScheduled() {
 export async function ensureScheduled(date: string): Promise<void> {
   const today = todayInSeoul();
   if (date < today) return;
-  await createScheduled(date);
-  // 휴대폰 확인 방식 특별실: 두 번 물어도 대답이 없으면 미사용으로 (20초에 한 번만 확인)
-  if (date === today) {
-    try {
-      await releaseNoResponse();
-    } catch (err) {
-      console.error(err);
-    }
-  }
+  // 시간표 → 예약 만들기와 휴대폰 무응답 확인은 서로 기다릴 필요가 없어 동시에 한다
+  await Promise.all([
+    createScheduled(date),
+    // 휴대폰 확인 방식 특별실: 두 번 물어도 대답이 없으면 미사용으로 (20초에 한 번만 확인)
+    date === today ? releaseNoResponse().catch((err) => console.error(err)) : null,
+  ]);
 }
 
 async function createScheduled(date: string): Promise<void> {
@@ -37,17 +34,19 @@ async function createScheduled(date: string): Promise<void> {
 
   const store = getStore();
   const wd = weekdayOf(date);
+  // 필요한 것을 한 번에 같이 불러온다 (데이터베이스 왕복 1번)
+  const [allSchedules, existing, classes, teachers] = await Promise.all([
+    store.listSchedules(),
+    store.listReservations(date),
+    store.listClasses(),
+    store.listTeachers(),
+  ]);
   // 반 + 특별실 수업, 특별실 방과후만 예약으로 만든다 (교실 수업, 우선 배정 안내는 예약 없음)
-  const schedules = (await store.listSchedules()).filter((s) => s.weekday === wd && isRoomLesson(s));
-  if (schedules.length > 0) {
-    const [existing, classes, teachers] = await Promise.all([
-      store.listReservations(date),
-      store.listClasses(),
-      store.listTeachers(),
-    ]);
-    const have = new Set(existing.map((r) => r.scheduleId).filter(Boolean));
-    for (const s of schedules) {
-      if (have.has(s.id)) continue;
+  const have = new Set(existing.map((r) => r.scheduleId).filter(Boolean));
+  const todo = allSchedules.filter((s) => s.weekday === wd && isRoomLesson(s) && !have.has(s.id));
+  // 아직 없는 것만 동시에 만든다. 겹치면 DB가 막아 주므로(23P01) 순서대로 기다릴 필요가 없다.
+  await Promise.all(
+    todo.map(async (s) => {
       const cls = classes.find((c) => c.id === s.classId);
       const teacherId = s.teacherId ?? cls?.teacherId ?? null;
       const teacher = teachers.find((t) => t.id === teacherId);
@@ -70,7 +69,7 @@ async function createScheduled(date: string): Promise<void> {
       } catch (err) {
         if (!(err instanceof ConflictError || err instanceof DuplicateError)) throw err;
       }
-    }
-  }
+    }),
+  );
   done.set(date, Date.now());
 }
