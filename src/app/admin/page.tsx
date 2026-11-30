@@ -2,6 +2,7 @@ import Link from "next/link";
 import { SetupNotice } from "@/components/SetupNotice";
 import { adminConfigured, currentActor } from "@/lib/auth";
 import { CHECK_MODE_LABEL, CHECK_MODES, getCheckinSettings, modeOf } from "@/lib/checkin";
+import { SCHOOL_MODE_LABEL, getSchoolSettings, sharedRooms } from "@/lib/school";
 import { load } from "@/lib/store/load";
 import {
   addClasses,
@@ -12,6 +13,7 @@ import {
   renameTeacher,
   renameRoom,
   saveCheckin,
+  saveShared,
   savePeriods,
   setClassTeacher,
 } from "./actions";
@@ -44,15 +46,16 @@ export default async function AdminPage() {
   const loaded = await load(async (store) => {
     const [configured, actor] = await Promise.all([adminConfigured(), currentActor()]);
     if (!configured || !actor.isAdmin) return { configured, isAdmin: false as const };
-    const [rooms, teachers, classes, periods, schedules, checkin] = await Promise.all([
+    const [rooms, teachers, classes, periods, schedules, checkin, school] = await Promise.all([
       store.listRooms(),
       store.listTeachers(),
       store.listClasses(),
       store.listPeriods(),
       store.listSchedules(),
       getCheckinSettings(),
+      getSchoolSettings(),
     ]);
-    return { configured, isAdmin: true as const, rooms, teachers, classes, periods, schedules, checkin };
+    return { configured, isAdmin: true as const, rooms, teachers, classes, periods, schedules, checkin, school };
   });
   if (!loaded.ok) return <SetupNotice problem={loaded.problem} />;
   const d = loaded.data;
@@ -77,12 +80,13 @@ export default async function AdminPage() {
     );
   }
 
-  const { rooms, teachers, classes, periods, schedules, checkin } = d;
+  const { rooms, teachers, classes, periods, schedules, checkin, school } = d;
+  const sharedIds = new Set(sharedRooms(school, rooms).map((r) => r.id));
   const steps = [
     { ok: rooms.length > 0, text: `특별실 ${rooms.length}개`, href: "#rooms" },
     { ok: teachers.length > 0, text: `교사 ${teachers.length}명`, href: "#teachers" },
     { ok: classes.length > 0, text: `반 ${classes.length}개`, href: "#classes" },
-    { ok: periods.length > 0, text: `교시 ${periods.length}개`, href: "#periods" },
+    { ok: periods.length > 0, text: `시정 ${periods.length}교시`, href: "#periods" },
     { ok: schedules.length > 0, text: `시간표 ${schedules.length}칸`, href: "/admin/timetable" },
   ];
   const periodRows = Array.from({ length: 10 }, (_, i) => periods.find((p) => p.no === i + 1) ?? null);
@@ -228,19 +232,79 @@ export default async function AdminPage() {
         )}
       </Card>
 
-      <Card id="periods" title="교시 시간" step={4}>
-        <form action={savePeriods} className="space-y-2">
-          <div className="grid grid-cols-[3.5rem_1fr_1fr] items-center gap-2 text-sm">
-            {periodRows.map((p, i) => (
-              <div key={i} className="contents">
-                <span className="font-semibold">{i + 1}교시</span>
-                <input type="time" name={`start${i + 1}`} defaultValue={p?.startTime ?? ""} className="field py-1.5" aria-label={`${i + 1}교시 시작`} />
-                <input type="time" name={`end${i + 1}`} defaultValue={p?.endTime ?? ""} className="field py-1.5" aria-label={`${i + 1}교시 끝`} />
-              </div>
+      <Card id="periods" title="시정 (교시 시간)" step={4}>
+        <p className="text-sm text-slate-600">
+          초중등 통합학교라 초등(40분)과 중등(45분) 시정이 달라요. <b>초중등 모드</b>로 두면 홈과 &lsquo;지금 전담 수업&rsquo;에 초등·중등 교시가 나란히 보여요.
+        </p>
+        <form action={savePeriods} className="space-y-3">
+          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1" role="radiogroup" aria-label="시정 모드">
+            {(["elem", "both"] as const).map((m) => (
+              <label
+                key={m}
+                className="cursor-pointer rounded-lg px-3 py-2 text-center text-sm font-bold text-slate-600 has-[:checked]:bg-white has-[:checked]:text-sky-800 has-[:checked]:shadow-sm"
+              >
+                <input type="radio" name="mode" value={m} defaultChecked={school.mode === m} className="sr-only" />
+                {SCHOOL_MODE_LABEL[m]}
+                <span className="block text-xs font-medium text-slate-500">
+                  {m === "elem" ? "초등 시정만 써요" : "초등·중등 시정을 같이 봐요"}
+                </span>
+              </label>
             ))}
           </div>
-          <p className="text-xs text-slate-500">안 쓰는 교시는 비워 두세요. 초·중 시간이 다르면 많이 쓰는 쪽에 맞추고, 다른 시간은 시간표에서 따로 정해요.</p>
-          <SubmitButton className="btn-primary">교시 저장</SubmitButton>
+          <div className="overflow-x-auto">
+            <div className="grid min-w-[22rem] grid-cols-[3.5rem_1fr_1fr_1fr_1fr] items-center gap-x-1.5 gap-y-1.5 text-sm">
+              <span />
+              <span className="col-span-2 rounded-md bg-sky-50 py-1 text-center text-xs font-bold text-sky-800">초등</span>
+              <span className="col-span-2 rounded-md bg-indigo-50 py-1 text-center text-xs font-bold text-indigo-800">중등</span>
+              {periodRows.map((p, i) => {
+                const m = school.middle.find((x) => x.no === i + 1);
+                return (
+                  <div key={i} className="contents">
+                    <span className="font-semibold">{i + 1}교시</span>
+                    <input type="time" name={`start${i + 1}`} defaultValue={p?.startTime ?? ""} className="field px-1.5 py-1.5" aria-label={`초등 ${i + 1}교시 시작`} />
+                    <input type="time" name={`end${i + 1}`} defaultValue={p?.endTime ?? ""} className="field px-1.5 py-1.5" aria-label={`초등 ${i + 1}교시 끝`} />
+                    <input type="time" name={`mstart${i + 1}`} defaultValue={m?.startTime ?? ""} className="field px-1.5 py-1.5" aria-label={`중등 ${i + 1}교시 시작`} />
+                    <input type="time" name={`mend${i + 1}`} defaultValue={m?.endTime ?? ""} className="field px-1.5 py-1.5" aria-label={`중등 ${i + 1}교시 끝`} />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+          <p className="text-xs text-slate-500">
+            안 쓰는 교시는 비워 두세요. 기초 시간표의 &lsquo;1교시, 2교시&rsquo;는 초등 시정으로 바뀌어요. 중등 시정은 초중등 모드에서 보여 주는 용도예요.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <SubmitButton className="btn-primary">시정 저장</SubmitButton>
+            <SubmitButton name="preset" value="elem" className="btn-sm btn-outline" pendingText="채우는 중" doneText={null}>
+              초등 40분 기본값
+            </SubmitButton>
+            <SubmitButton name="preset" value="middle" className="btn-sm btn-outline" pendingText="채우는 중" doneText={null}>
+              중등 45분 기본값
+            </SubmitButton>
+          </div>
+        </form>
+      </Card>
+
+      <Card id="shared" title="같이 쓰는 공간">
+        <p className="text-sm text-slate-600">
+          중학교와 같이 쓰는 시청각실, 민원 면담실처럼 여럿이 나눠 쓰는 곳을 고르면 홈 맨 위에 오늘 사용 시간이 따로 보여요.
+        </p>
+        <form action={saveShared} className="space-y-3">
+          <div className="flex flex-wrap gap-1.5">
+            {rooms.map((r) => (
+              <label
+                key={r.id}
+                className="cursor-pointer rounded-lg px-3 py-1.5 text-sm font-semibold text-slate-600 ring-1 ring-slate-200 has-[:checked]:bg-amber-500 has-[:checked]:text-white has-[:checked]:ring-amber-500"
+              >
+                <input type="checkbox" name="shared" value={r.id} defaultChecked={sharedIds.has(r.id)} className="sr-only" />
+                {r.name}
+              </label>
+            ))}
+          </div>
+          {!rooms.some((r) => r.name.replace(/\s/g, "") === "민원면담실") && (
+            <p className="text-xs text-amber-700">민원 면담실이 아직 없어요. 위 1. 특별실에서 &lsquo;민원 면담실&rsquo;을 추가하면 여기서 고를 수 있어요.</p>
+          )}
+          <SubmitButton className="btn-primary">같이 쓰는 공간 저장</SubmitButton>
         </form>
       </Card>
 

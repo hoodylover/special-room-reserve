@@ -1,4 +1,6 @@
 import type {
+  Memo,
+  MemoInput,
   Period,
   Reservation,
   ReservationInput,
@@ -67,14 +69,39 @@ export interface Store {
   /** 상태 변경. 현재 상태에서 할 수 없는 변경이면 StateError */
   changeStatus(id: number, action: StatusAction): Promise<Reservation>;
 
+  // 메모 패드 (고정 먼저, 최근 순)
+  listMemos(limit?: number): Promise<Memo[]>;
+  getMemo(id: number): Promise<Memo | null>;
+  createMemo(input: MemoInput): Promise<Memo>;
+  setMemoPinned(id: number, pinned: boolean): Promise<void>;
+  deleteMemo(id: number): Promise<void>;
+
   // 설정 (관리자 코드 해시 등)
   getSetting(key: string): Promise<string | null>;
   setSetting(key: string, value: string): Promise<void>;
 }
 
-/** 시간표 칸끼리 겹침 검사가 필요한지: 반과 특별실이 모두 있는 수업만 */
-export function isRoomLesson(s: Pick<ScheduleInput, "classId" | "roomId">): boolean {
-  return s.classId !== null && s.roomId !== null;
+/**
+ * 방과후 수업 칸: 반 없이 대상이 '방과후'로 시작한다 (예: "방과후", "방과후 · 김코딩 강사").
+ * 특별실이 있으면 반 수업처럼 매주 예약이 생긴다.
+ */
+export const AFTER_SCHOOL = "방과후";
+export function isAfterSchool(s: Pick<ScheduleInput, "classId" | "target">): boolean {
+  return s.classId === null && (s.target ?? "").replace(/\s/g, "").startsWith(AFTER_SCHOOL);
+}
+/** 방과후 칸의 강사 이름 ("방과후 · 김코딩 강사" → "김코딩 강사") */
+export function afterSchoolInstructor(target: string): string {
+  return target.replace(/^\s*방과후\s*[·:\-]?\s*/, "").trim();
+}
+export function afterSchoolTarget(instructor: string): string {
+  const t = instructor.trim();
+  return (t ? `${AFTER_SCHOOL} · ${t}` : AFTER_SCHOOL).slice(0, 30);
+}
+
+/** 특별실을 실제로 차지하는 칸인지 (겹침 검사·매주 예약 대상): 반 수업 또는 방과후 + 특별실 */
+export function isRoomLesson(s: Pick<ScheduleInput, "classId" | "roomId"> & { target?: string }): boolean {
+  if (s.roomId === null) return false;
+  return s.classId !== null || isAfterSchool({ classId: s.classId, target: s.target ?? "" });
 }
 
 /** "4-1 김예린" → "4-1 과학 전담" (표시 이름 40자 제한) */
@@ -82,7 +109,7 @@ export function relabel(label: string, oldName: string, newName: string): string
   return label.split(oldName).join(newName).slice(0, 40) || newName.slice(0, 40);
 }
 
-export const DEFAULT_ROOMS = ["체육관", "시청각실", "컴퓨터실", "과학실", "음악실", "놀이실"];
+export const DEFAULT_ROOMS = ["체육관", "시청각실", "컴퓨터실", "과학실", "음악실", "놀이실", "민원 면담실"];
 
 export const DEFAULT_PERIODS: Period[] = [
   { no: 1, label: "1교시", startTime: "09:00", endTime: "09:40" },

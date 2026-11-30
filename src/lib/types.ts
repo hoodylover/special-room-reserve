@@ -60,6 +60,21 @@ export interface Schedule {
 
 export type ScheduleInput = Omit<Schedule, "id">;
 
+/** 메모 패드 한 장 */
+export type MemoColor = "yellow" | "pink" | "green" | "blue";
+export const MEMO_COLORS: MemoColor[] = ["yellow", "pink", "green", "blue"];
+export interface Memo {
+  id: number;
+  body: string;
+  author: string;
+  teacherId: number | null;
+  color: MemoColor;
+  pinned: boolean;
+  roomId: number | null;
+  createdAt: string;
+}
+export type MemoInput = Pick<Memo, "body" | "author" | "teacherId" | "color" | "roomId">;
+
 /** 예약 및 사용 기록 */
 export interface Reservation {
   id: number;

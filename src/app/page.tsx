@@ -2,16 +2,19 @@ import Link from "next/link";
 import { changeStatus } from "./actions";
 import { DatePicker } from "@/components/DatePicker";
 import { LiveRefresh } from "@/components/LiveRefresh";
+import { MemoBoard } from "@/components/MemoBoard";
 import { MyAlerts } from "@/components/MyAlerts";
+import { SharedRooms } from "@/components/SharedRooms";
 import { SetupNotice } from "@/components/SetupNotice";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SubmitButton } from "@/components/SubmitButton";
 import { canManage, currentActor, type Actor } from "@/lib/auth";
 import { ensureScheduled } from "@/lib/schedule";
+import { getSchoolSettings, pickPeriod, sharedRooms, type PeriodState } from "@/lib/school";
 import { effectiveStatus, roomNow } from "@/lib/status";
 import { load } from "@/lib/store/load";
-import { formatClock, formatDateKo, isValidDate, nowTimeInSeoul, shiftDate, todayInSeoul } from "@/lib/time";
-import type { Reservation, Room } from "@/lib/types";
+import { formatClock, formatDateKo, isValidDate, nowTimeInSeoul, shiftDate, todayInSeoul, weekdayOf } from "@/lib/time";
+import type { Memo, Reservation, Room } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +31,23 @@ export default async function Home({
 
   const loaded = await load(async (store) => {
     await ensureScheduled(date);
-    return Promise.all([store.listRooms(), store.listReservations(date), currentActor()]);
+    // 메모 테이블이 아직 없어도(마이그레이션 전) 홈은 그대로 보이게
+    const memos = store.listMemos(40).then(
+      (m) => ({ ok: true as const, list: m }),
+      (err) => {
+        console.error("[memos]", err);
+        return { ok: false as const, list: [] as Memo[] };
+      },
+    );
+    return Promise.all([
+      store.listRooms(),
+      store.listReservations(date),
+      currentActor(),
+      store.listPeriods(),
+      store.listSchedules(),
+      getSchoolSettings(),
+      memos,
+    ]);
   });
   if (!loaded.ok) {
     return (
@@ -38,7 +57,12 @@ export default async function Home({
       </main>
     );
   }
-  const [rooms, reservations, actor] = loaded.data;
+  const [rooms, reservations, actor, periods, schedules, school, memos] = loaded.data;
+  const weekday = weekdayOf(date);
+  const shared = sharedRooms(school, rooms);
+  const both = school.mode === "both";
+  const notices = schedules.filter((s) => s.weekday === weekday && !s.classId && !s.target.startsWith("방과후") && s.roomId);
+  const returnTo = isToday ? "/" : `/?date=${date}`;
   const byRoom = new Map<number, Reservation[]>();
   for (const r of reservations) byRoom.set(r.roomId, [...(byRoom.get(r.roomId) ?? []), r]);
   const signedIn = Boolean(actor.teacher || actor.isAdmin);
@@ -63,6 +87,10 @@ export default async function Home({
 
       {actor.teacher && <MyAlerts />}
 
+      {isToday && weekday <= 5 && periods.length > 0 && (
+        <BellStrip elem={pickPeriod(periods, now)} mid={both ? pickPeriod(school.middle, now) : null} />
+      )}
+
       {rooms.length === 0 && (
         <p className="rounded-2xl bg-white p-6 text-center text-slate-500 ring-1 ring-slate-200">
           등록된 특별실이 없어요. <Link href="/admin" className="font-semibold text-sky-700 underline">관리</Link>에서 추가해 주세요.
@@ -76,6 +104,22 @@ export default async function Home({
             <NowTile key={room.id} room={room} list={byRoom.get(room.id) ?? []} now={now} />
           ))}
         </section>
+      )}
+
+      {rooms.length > 0 && (
+        <div className={`grid items-start gap-3 ${shared.length > 0 ? "md:grid-cols-2" : ""}`}>
+          <SharedRooms
+            rooms={shared}
+            byRoom={byRoom}
+            notices={notices}
+            periods={periods}
+            middle={both ? school.middle : []}
+            date={date}
+            isToday={isToday}
+            now={now}
+          />
+          <MemoBoard memos={memos.list} rooms={rooms} actor={actor} returnTo={returnTo} broken={!memos.ok} />
+        </div>
       )}
 
       {rooms.length > 0 && (
@@ -113,6 +157,40 @@ export default async function Home({
         </Link>
       </p>
     </main>
+  );
+}
+
+/** 지금 몇 교시인지 한 줄 (초중등 모드면 중등도) */
+function BellStrip({ elem, mid }: { elem: PeriodState; mid: PeriodState | null }) {
+  const text = (st: PeriodState) => {
+    if (st.state === "in" && st.period) return { big: st.period.label, small: `${st.left}분 남음` };
+    if ((st.state === "break" || st.state === "before") && st.period)
+      return { big: st.state === "break" ? "쉬는 시간" : "수업 전", small: `${st.left}분 뒤 ${st.period.label}` };
+    return { big: "수업 끝", small: "" };
+  };
+  const items = [{ label: mid ? "초등" : "지금", st: elem, cls: "text-violet-700" }, ...(mid ? [{ label: "중등", st: mid, cls: "text-indigo-700" }] : [])];
+  return (
+    <Link
+      href="/now"
+      className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-2xl bg-white px-4 py-2.5 shadow-sm ring-1 ring-slate-200 hover:bg-slate-50"
+    >
+      {items.map(({ label, st, cls }) => {
+        const t = text(st);
+        return (
+          <span key={label} className="flex items-baseline gap-1.5">
+            <span className="text-xs font-bold text-slate-500">{label}</span>
+            <b className={`text-lg font-extrabold ${cls}`}>{t.big}</b>
+            {st.period && st.state === "in" && (
+              <span className="text-xs tabular-nums text-slate-500">
+                {st.period.startTime}–{st.period.endTime}
+              </span>
+            )}
+            {t.small && <span className="text-xs font-semibold text-slate-600">· {t.small}</span>}
+          </span>
+        );
+      })}
+      <span className="ml-auto text-xs font-bold text-violet-700">지금 전담 수업 →</span>
+    </Link>
   );
 }
 

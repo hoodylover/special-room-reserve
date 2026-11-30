@@ -77,7 +77,7 @@ export function ImportForm({ hasSchedules }: { hasSchedules: boolean }) {
       <div className="space-y-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
         <h2 className="text-lg font-bold">이렇게 넣을게요</h2>
         <p className="text-sm text-slate-600">{p.fileName}</p>
-        <ul className="grid grid-cols-3 gap-2 text-center text-sm">
+        <ul className="grid grid-cols-2 gap-2 text-center text-sm sm:grid-cols-4">
           <li className="rounded-xl bg-sky-50 p-2 ring-1 ring-sky-200">
             <b className="block text-xl">{p.lessons}</b>특별실 수업
           </li>
@@ -86,6 +86,9 @@ export function ImportForm({ hasSchedules }: { hasSchedules: boolean }) {
           </li>
           <li className="rounded-xl bg-slate-50 p-2 ring-1 ring-slate-200">
             <b className="block text-xl">{p.notices}</b>우선 배정
+          </li>
+          <li className="rounded-xl bg-orange-50 p-2 ring-1 ring-orange-200">
+            <b className="block text-xl">{p.afterSchool ?? 0}</b>방과후
           </li>
         </ul>
         <Names label="새로 만들 특별실:" list={p.newRooms} />

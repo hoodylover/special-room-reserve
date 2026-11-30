@@ -1,7 +1,7 @@
 import "server-only";
 import { releaseNoResponse } from "./checkin";
 import { getStore } from "./store";
-import { isRoomLesson } from "./store/types";
+import { afterSchoolInstructor, isAfterSchool, isRoomLesson } from "./store/types";
 import { todayInSeoul, weekdayOf } from "./time";
 import { ConflictError, DuplicateError } from "./types";
 
@@ -37,7 +37,7 @@ async function createScheduled(date: string): Promise<void> {
 
   const store = getStore();
   const wd = weekdayOf(date);
-  // 반 + 특별실이 정해진 수업만 예약으로 만든다 (교실 수업, 우선 배정 안내는 예약 없음)
+  // 반 + 특별실 수업, 특별실 방과후만 예약으로 만든다 (교실 수업, 우선 배정 안내는 예약 없음)
   const schedules = (await store.listSchedules()).filter((s) => s.weekday === wd && isRoomLesson(s));
   if (schedules.length > 0) {
     const [existing, classes, teachers] = await Promise.all([
@@ -51,14 +51,17 @@ async function createScheduled(date: string): Promise<void> {
       const cls = classes.find((c) => c.id === s.classId);
       const teacherId = s.teacherId ?? cls?.teacherId ?? null;
       const teacher = teachers.find((t) => t.id === teacherId);
+      const after = isAfterSchool(s);
       try {
         await store.createReservation({
           roomId: s.roomId!,
           useDate: date,
           startTime: s.startTime,
           endTime: s.endTime,
-          purpose: s.note || "정규 시간표",
-          roleLabel: [cls?.name, teacher?.name].filter(Boolean).join(" ") || "시간표",
+          purpose: after ? [s.note, afterSchoolInstructor(s.target)].filter(Boolean).join(" · ") || "방과후 수업" : s.note || "정규 시간표",
+          roleLabel: after
+            ? `방과후 ${s.note}`.trim().slice(0, 40)
+            : [cls?.name, teacher?.name].filter(Boolean).join(" ") || "시간표",
           teacherId,
           classId: s.classId,
           scheduleId: s.id,

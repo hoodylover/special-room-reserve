@@ -6,6 +6,7 @@ import {
   DuplicateError,
   NotFoundError,
   StateError,
+  type Memo,
   type Period,
   type Reservation,
   type Room,
@@ -27,7 +28,7 @@ interface TeacherRow {
 }
 
 interface Db {
-  seq: Record<"room" | "reservation" | "teacher" | "class" | "schedule", number>;
+  seq: Record<"room" | "reservation" | "teacher" | "class" | "schedule" | "memo", number>;
   rooms: Room[];
   reservations: Reservation[];
   teachers: TeacherRow[];
@@ -35,6 +36,7 @@ interface Db {
   periods: Period[];
   schedules: Schedule[];
   settings: Record<string, string>;
+  memos: Memo[];
 }
 
 const DB_PATH = process.env.LOCAL_DB_PATH ?? path.join(process.cwd(), ".data", "dev-db.json");
@@ -70,7 +72,7 @@ async function load(): Promise<Db> {
       updatedAt: now,
     }));
     db = {
-      seq: { room: rooms.length, reservation: 0, teacher: 0, class: 0, schedule: 0 },
+      seq: { room: rooms.length, reservation: 0, teacher: 0, class: 0, schedule: 0, memo: 0 },
       rooms,
       reservations: [],
       teachers: [],
@@ -78,11 +80,13 @@ async function load(): Promise<Db> {
       periods: DEFAULT_PERIODS,
       schedules: [],
       settings: {},
+      memos: [],
     };
     await save(db);
   }
   // 예전 파일 형식 보정
-  db.seq = Object.assign({ room: 0, reservation: 0, teacher: 0, class: 0, schedule: 0 }, db.seq);
+  db.seq = Object.assign({ room: 0, reservation: 0, teacher: 0, class: 0, schedule: 0, memo: 0 }, db.seq);
+  db.memos ??= [];
   db.teachers ??= [];
   db.classes ??= [];
   db.periods ??= DEFAULT_PERIODS;
@@ -393,6 +397,33 @@ export const fileStore: Store = {
       const now = new Date().toISOString();
       Object.assign(rec, statusPatchFor(action, now), { updatedAt: now });
       return rec;
+    });
+  },
+
+  async listMemos(limit = 40) {
+    return (await load()).memos
+      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt.localeCompare(a.createdAt))
+      .slice(0, limit);
+  },
+  async getMemo(id) {
+    return (await load()).memos.find((m) => m.id === id) ?? null;
+  },
+  createMemo(input) {
+    return mutate((db) => {
+      const memo: Memo = { id: ++db.seq.memo, ...input, pinned: false, createdAt: new Date().toISOString() };
+      db.memos.push(memo);
+      return memo;
+    });
+  },
+  setMemoPinned(id, pinned) {
+    return mutate((db) => {
+      const m = db.memos.find((x) => x.id === id);
+      if (m) m.pinned = pinned;
+    });
+  },
+  deleteMemo(id) {
+    return mutate((db) => {
+      db.memos = db.memos.filter((m) => m.id !== id);
     });
   },
 

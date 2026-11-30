@@ -6,8 +6,9 @@ import { SetupNotice } from "@/components/SetupNotice";
 import { currentActor } from "@/lib/auth";
 import { load } from "@/lib/store/load";
 import { overlaps } from "@/lib/time";
+import { afterSchoolInstructor, isAfterSchool } from "@/lib/store/types";
 import type { Schedule } from "@/lib/types";
-import { addSchedule, deleteSchedule } from "../actions";
+import { addAfterSchool, addSchedule, deleteSchedule } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -57,6 +58,12 @@ export default async function TimetablePage({
   const teacherIds = new Set(schedules.map((s) => s.teacherId).filter(Boolean));
   const specialists = teachers.filter((t) => teacherIds.has(t.id));
   const hasClassroom = schedules.some((s) => s.roomId === null);
+  // 방과후 기본 시각: 마지막 교시 10분 뒤부터 80분
+  const lastEnd = periods.at(-1)?.endTime ?? "14:30";
+  const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const hhmm = (n: number) => `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
+  const afterStart = hhmm(toMin(lastEnd) + 10);
+  const afterEnd = hhmm(Math.min(toMin(lastEnd) + 90, 23 * 60));
 
   const who = (s: Schedule) => (s.classId ? name(classes, s.classId) : s.target);
   const where = (s: Schedule) => (s.roomId ? name(rooms, s.roomId) : s.place || "교실");
@@ -130,7 +137,7 @@ export default async function TimetablePage({
         )}
       </div>
 
-      <p className="text-xs text-slate-500">칸을 누르면 고칠 수 있어요. 회색 칸은 &lsquo;우선 배정&rsquo; 안내라 예약이 생기지 않아요.</p>
+      <p className="text-xs text-slate-500">칸을 누르면 고칠 수 있어요. 회색 칸은 &lsquo;우선 배정&rsquo; 안내라 예약이 생기지 않아요. 맨 아래 주황 줄은 방과후 수업이에요.</p>
 
       {/* 시간표 표 */}
       <div className="overflow-x-auto rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
@@ -155,7 +162,9 @@ export default async function TimetablePage({
                   </span>
                 </td>
                 {DAYS.map((d) => {
-                  const cell = shown.filter((s) => s.weekday === d && overlaps(s.startTime, s.endTime, p.startTime, p.endTime));
+                  const cell = shown.filter(
+                    (s) => !isAfterSchool(s) && s.weekday === d && overlaps(s.startTime, s.endTime, p.startTime, p.endTime),
+                  );
                   const picked = preDay === d && prePeriod === p.no;
                   return (
                     <td key={d} className={`p-1 align-top ${picked ? "bg-sky-50" : ""}`}>
@@ -194,6 +203,47 @@ export default async function TimetablePage({
                 })}
               </tr>
             ))}
+            <tr className="border-t-2 border-orange-200 bg-orange-50/40">
+              <td className="px-2 py-2 text-center">
+                <b className="text-orange-800">방과후</b>
+                <span className="block text-[11px] text-slate-400">정규 수업 뒤</span>
+              </td>
+              {DAYS.map((d) => {
+                const cell = shown
+                  .filter((s) => isAfterSchool(s) && s.weekday === d)
+                  .sort((a, b) => a.startTime.localeCompare(b.startTime));
+                return (
+                  <td key={d} className="p-1 align-top">
+                    {cell.map((s) => (
+                      <div key={s.id} className="mb-1 rounded-lg bg-orange-100 px-2 py-1.5 ring-1 ring-orange-300">
+                        <Link href={`/admin/timetable/${s.id}?back=${encodeURIComponent(selfPath)}`} className="block hover:underline">
+                          <p className="truncate font-bold text-orange-900">{s.note || "방과후"}</p>
+                          <p className="truncate text-[11px] tabular-nums text-slate-600">
+                            {s.startTime}–{s.endTime}
+                            {view.kind !== "room" && s.roomId ? ` · ${name(rooms, s.roomId)}` : ""}
+                          </p>
+                          {afterSchoolInstructor(s.target) && <p className="truncate text-[11px] text-slate-600">{afterSchoolInstructor(s.target)}</p>}
+                        </Link>
+                        <form action={deleteSchedule}>
+                          <input type="hidden" name="id" value={s.id} />
+                          <input type="hidden" name="returnTo" value={selfPath} />
+                          <SubmitButton className="inline-flex items-center text-[11px] font-semibold text-rose-600 hover:underline" pendingText="…" doneText={null}>
+                            비우기
+                          </SubmitButton>
+                        </form>
+                      </div>
+                    ))}
+                    <a
+                      href="#after"
+                      className={`flex items-center justify-center rounded-lg text-orange-300 hover:bg-orange-100 hover:text-orange-700 ${cell.length ? "h-5 text-sm" : "h-12 text-lg"}`}
+                      aria-label={`${DAY_LABEL[d]} 방과후 추가`}
+                    >
+                      +
+                    </a>
+                  </td>
+                );
+              })}
+            </tr>
           </tbody>
         </table>
       </div>
@@ -269,6 +319,60 @@ export default async function TimetablePage({
         </label>
         <SubmitButton className="btn-primary w-full" pendingText="배정하는 중" doneText="배정됨">
           배정하기 (매주 반복)
+        </SubmitButton>
+      </form>
+
+      {/* 방과후 */}
+      <form key={`after-${selfPath}`} id="after" action={addAfterSchool} className="scroll-mt-4 space-y-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-orange-200">
+        <h2 className="text-lg font-bold">
+          <span className="mr-2 rounded-md bg-orange-100 px-2 py-0.5 text-sm text-orange-800">방과후</span>방과후 수업 넣기
+        </h2>
+        <p className="text-sm text-slate-600">특별실을 고르면 매주 그 시간이 예약돼서 홈과 특별실 화면에 &lsquo;방과후&rsquo;로 보여요.</p>
+        <input type="hidden" name="returnTo" value={selfPath} />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="space-y-1 text-sm font-semibold">
+            프로그램
+            <input name="note" required maxLength={40} placeholder="예: 로봇 코딩, 바이올린" className="field" />
+          </label>
+          <label className="space-y-1 text-sm font-semibold">
+            강사 (선택)
+            <input name="instructor" maxLength={20} placeholder="예: 코딩 강사" className="field" />
+          </label>
+          <label className="space-y-1 text-sm font-semibold">
+            장소
+            <select name="roomId" defaultValue={view.kind === "room" ? view.id : ""} className="field">
+              <option value="">교실 (특별실 아님)</option>
+              {rooms.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="space-y-1 text-sm font-semibold">
+              시작
+              <input type="time" name="startTime" required defaultValue={afterStart} className="field" />
+            </label>
+            <label className="space-y-1 text-sm font-semibold">
+              끝
+              <input type="time" name="endTime" required defaultValue={afterEnd} className="field" />
+            </label>
+          </div>
+        </div>
+        <fieldset className="space-y-1">
+          <legend className="text-sm font-semibold">요일 (여러 개 가능)</legend>
+          <div className="flex flex-wrap gap-2">
+            {DAYS.map((d) => (
+              <label key={d} className="flex items-center gap-1.5 rounded-lg px-3 py-2 ring-1 ring-slate-200 has-[:checked]:bg-orange-50 has-[:checked]:ring-orange-400">
+                <input type="checkbox" name="weekday" value={d} />
+                {DAY_LABEL[d]}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <SubmitButton className="btn-primary w-full" pendingText="넣는 중" doneText="넣음">
+          방과후 넣기 (매주 반복)
         </SubmitButton>
       </form>
     </main>

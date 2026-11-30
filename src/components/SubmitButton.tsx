@@ -17,7 +17,11 @@ export function SubmitButton({
   pendingText = "저장 중",
   doneText = "저장됨",
   disabled,
+  name,
+  value,
 }: {
+  name?: string;
+  value?: string;
   children: React.ReactNode;
   className?: string;
   pendingText?: string;
@@ -65,6 +69,8 @@ export function SubmitButton({
     <button
       ref={ref}
       type="submit"
+      name={name}
+      value={value}
       disabled={pending || disabled}
       aria-busy={pending}
       data-pending={pending ? "true" : undefined}
