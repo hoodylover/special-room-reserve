@@ -59,7 +59,7 @@ function addMin(t: string, d: number) {
 
 /** 알림 띄우기: 서비스 워커가 있으면 그걸로(휴대폰), 없으면 페이지에서 */
 async function notify(title: string, body: string, tag: string) {
-  const options = { body, tag, icon: "/favicon.ico", requireInteraction: true } as NotificationOptions;
+  const options = { body, tag, icon: "/icon-192.png", badge: "/icon-192.png", requireInteraction: true } as NotificationOptions;
   try {
     const reg = "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration() : undefined;
     if (reg) {
