@@ -10,7 +10,9 @@ import {
   setAdminCode,
   signInAdmin,
 } from "@/lib/auth";
-import { CHECK_MODES, clampWait, saveCheckinSettings, type CheckMode } from "@/lib/checkin";
+import { randomUUID } from "crypto";
+import { LABEL_MAX, getCalendar, saveCalendar, type CalendarKind } from "@/lib/calendar";
+import { CHECK_MODES, clampNoShow, clampWait, saveCheckinSettings, type CheckMode } from "@/lib/checkin";
 import { forgetScheduled } from "@/lib/schedule";
 import {
   DEFAULT_MIDDLE_PERIODS,
@@ -23,7 +25,7 @@ import {
 } from "@/lib/school";
 import { getStore } from "@/lib/store";
 import { DEFAULT_PERIODS, afterSchoolTarget, isAfterSchool } from "@/lib/store/types";
-import { isValidTime, todayInSeoul } from "@/lib/time";
+import { isValidDate, isValidTime, todayInSeoul } from "@/lib/time";
 import { ConflictError, DuplicateError, NotFoundError } from "@/lib/types";
 
 function back(path: string, notice: string, tone?: "error"): never {
@@ -485,9 +487,81 @@ export async function saveCheckin(form: FormData) {
     if (m && (CHECK_MODES as string[]).includes(String(v))) rooms[m[1]] = String(v) as CheckMode;
   }
   try {
-    await saveCheckinSettings({ waitMinutes: clampWait(Number(form.get("waitMinutes"))), rooms });
+    await saveCheckinSettings({
+      waitMinutes: clampWait(Number(form.get("waitMinutes"))),
+      rooms,
+      noShowMinutes: clampNoShow(Number(form.get("noShowMinutes"))),
+      noShowTimetable: form.get("noShowTimetable") === "on",
+    });
   } catch (err) {
     fail("/admin#checkin", errText(err));
   }
   back("/admin#checkin", "사용 확인 방식을 저장했어요.");
+}
+
+// ───────────── 학사일정 (시험·행사 날 예약 막기·안내) ─────────────
+
+export async function addCalendarEvent(form: FormData) {
+  await requireAdmin();
+  const from = String(form.get("from") ?? "");
+  const toRaw = String(form.get("to") ?? "");
+  const to = isValidDate(toRaw) ? toRaw : from;
+  const label = String(form.get("label") ?? "").trim().slice(0, LABEL_MAX);
+  const kind: CalendarKind = form.get("kind") === "block" ? "block" : "warn";
+  if (!isValidDate(from)) fail("/admin#calendar", "날짜를 골라 주세요.");
+  if (!label) fail("/admin#calendar", "일정 이름을 적어 주세요. (예: 2학기 기말고사)");
+  if (to < from) fail("/admin#calendar", "끝나는 날이 시작하는 날보다 빨라요.");
+  let removed = 0;
+  let kept = 0;
+  try {
+    const cal = await getCalendar();
+    cal.events.push({ id: randomUUID(), from, to, label, kind });
+    await saveCalendar(cal);
+    if (kind === "block") {
+      // 이미 만들어 둔 시간표 예약은 정리하고, 직접 한 예약은 그대로 두고 알려 준다
+      const store = getStore();
+      const start = from < todayInSeoul() ? todayInSeoul() : from;
+      if (start <= to) {
+        for (const r of await store.listReservationsBetween(start, to)) {
+          if (r.status !== "reserved") continue;
+          if (r.source === "timetable") {
+            await store.deleteReservation(r.id);
+            removed++;
+          } else kept++;
+        }
+      }
+      forgetScheduled();
+    }
+  } catch (err) {
+    fail("/admin#calendar", errText(err));
+  }
+  let msg = `학사일정 '${label}'을 넣었어요.`;
+  if (removed) msg += ` 그날 시간표 예약 ${removed}건은 쉬는 것으로 정리했어요.`;
+  if (kept) msg += ` 직접 한 예약 ${kept}건은 그대로 있어요. 필요하면 예약한 선생님께 알려 주세요.`;
+  back("/admin#calendar", msg);
+}
+
+export async function deleteCalendarEvent(form: FormData) {
+  await requireAdmin();
+  const id = String(form.get("id") ?? "");
+  try {
+    const cal = await getCalendar();
+    await saveCalendar({ ...cal, events: cal.events.filter((e) => e.id !== id) });
+    forgetScheduled(); // 막았던 날의 시간표 예약이 다시 생기게
+  } catch (err) {
+    fail("/admin#calendar", errText(err));
+  }
+  back("/admin#calendar", "학사일정을 지웠어요.");
+}
+
+export async function saveTermEnd(form: FormData) {
+  await requireAdmin();
+  const raw = String(form.get("termEnd") ?? "");
+  try {
+    const cal = await getCalendar();
+    await saveCalendar({ ...cal, termEnd: isValidDate(raw) ? raw : null });
+  } catch (err) {
+    fail("/admin#calendar", errText(err));
+  }
+  back("/admin#calendar", isValidDate(raw) ? "학기 끝나는 날을 저장했어요. 예약할 때 '학기 끝까지 매주'를 고를 수 있어요." : "학기 끝나는 날을 비웠어요.");
 }

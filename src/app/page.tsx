@@ -13,6 +13,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { SubmitButton } from "@/components/SubmitButton";
 import { COOKIE, parseLayout, type WidgetId } from "@/lib/dashboard";
 import { canManage, currentActor, type Actor } from "@/lib/auth";
+import { eventsOn, getCalendar, rangeLabel, upcoming, type CalendarEvent } from "@/lib/calendar";
 import { ensureScheduled } from "@/lib/schedule";
 import { afterSchoolSlots, getSchoolSettings, pickPeriod, sharedRooms, type PeriodState } from "@/lib/school";
 import { effectiveStatus, roomNow } from "@/lib/status";
@@ -56,6 +57,7 @@ export default async function Home({
       store.listClasses(),
       store.listTeachers(),
       cookies().then((c) => c.get(COOKIE)?.value),
+      getCalendar(),
     ]);
   });
   if (!loaded.ok) {
@@ -66,7 +68,10 @@ export default async function Home({
       </main>
     );
   }
-  const [rooms, reservations, actor, periods, schedules, school, memos, classes, teachers, layoutCookie] = loaded.data;
+  const [rooms, reservations, actor, periods, schedules, school, memos, classes, teachers, layoutCookie, calendar] = loaded.data;
+  // 학사일정: 보는 날의 일정, 없으면 2주 안의 다음 일정 한 줄
+  const dayEvents = eventsOn(calendar, date);
+  const nextEvent = dayEvents.length === 0 ? (upcoming(calendar, date, 14).find((e) => e.from > date) ?? null) : null;
   const weekday = weekdayOf(date);
   const shared = sharedRooms(school, rooms);
   const both = school.mode === "both";
@@ -243,7 +248,11 @@ export default async function Home({
         head={
           <>
             <h1 className="text-2xl font-extrabold tracking-tight">특별실 현황</h1>
-            <p className="mt-0.5 hidden text-sm text-slate-500 sm:block">빈 특별실을 누르면 바로 쓸 수 있어요.</p>
+            {dayEvents.length > 0 || nextEvent ? (
+              <CalendarLine events={dayEvents} next={nextEvent} isToday={isToday} />
+            ) : (
+              <p className="mt-0.5 hidden text-sm text-slate-500 sm:block">빈 특별실을 누르면 바로 쓸 수 있어요.</p>
+            )}
           </>
         }
         actions={
@@ -258,6 +267,30 @@ export default async function Home({
         }
       />
     </main>
+  );
+}
+
+/** 홈 제목 밑 한 줄: 학사일정 (시험·행사) */
+function CalendarLine({ events, next, isToday }: { events: CalendarEvent[]; next: CalendarEvent | null; isToday: boolean }) {
+  if (events.length > 0) {
+    const e = events[0];
+    return (
+      <p
+        className={`mt-1 inline-flex max-w-full items-center gap-1.5 truncate rounded-lg px-2 py-0.5 text-sm font-bold ring-1 ${
+          e.kind === "block" ? "bg-rose-50 text-rose-800 ring-rose-200" : "bg-amber-50 text-amber-900 ring-amber-200"
+        }`}
+      >
+        📅 {isToday ? "오늘" : "이날"} {events.map((x) => x.label).join(", ")}
+        <span className="font-semibold opacity-80">· {e.kind === "block" ? "새 예약 막힘" : "예약 전 확인"}</span>
+      </p>
+    );
+  }
+  if (!next) return null;
+  return (
+    <p className="mt-1 truncate text-sm font-semibold text-slate-500">
+      📅 다가오는 일정: {next.label} {rangeLabel(next)}
+      {next.kind === "block" && <span className="text-rose-700"> · 예약 막힘</span>}
+    </p>
   );
 }
 
@@ -555,14 +588,22 @@ function ReservationRow({
           {r.actualStartAt && `실제 ${formatClock(r.actualStartAt)} 시작`}
           {r.actualEndAt && ` · ${formatClock(r.actualEndAt)} 종료`}
           {r.releasedReason === "no_response" && "사용 확인에 응답이 없어 미사용으로 바뀌었어요"}
+          {r.releasedReason === "no_show" && "체크인이 없어 노쇼로 자동 해제됐어요"}
         </p>
       )}
       {mine && open && eff.status !== "done" && (
         <div className="mt-2 flex flex-wrap gap-2">
           {eff.live ? (
-            <StatusButton id={r.id} date={date} action={r.status === "in_use" ? "end" : "unused"}>
-              {r.status === "in_use" ? "사용 종료" : "안 써요 (비우기)"}
-            </StatusButton>
+            <>
+              {r.status === "reserved" && (
+                <StatusButton id={r.id} date={date} action="start">
+                  사용 시작 (체크인)
+                </StatusButton>
+              )}
+              <StatusButton id={r.id} date={date} action={r.status === "in_use" ? "end" : "unused"}>
+                {r.status === "in_use" ? "사용 종료" : "안 써요 (비우기)"}
+              </StatusButton>
+            </>
           ) : (
             <StatusButton id={r.id} date={date} action="unused">
               취소 (미사용)
@@ -592,16 +633,22 @@ function StatusButton({
 }: {
   id: number;
   date: string;
-  action: "unused" | "end";
+  action: "start" | "unused" | "end";
   children: React.ReactNode;
 }) {
+  const tone =
+    action === "end"
+      ? "bg-slate-800 text-white hover:bg-slate-900"
+      : action === "start"
+        ? "bg-emerald-600 text-white hover:bg-emerald-700"
+        : "bg-amber-100 text-amber-900 hover:bg-amber-200";
   return (
     <form action={changeStatus}>
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="date" value={date} />
       <input type="hidden" name="action" value={action} />
       <SubmitButton
-        className={`btn-sm ${action === "end" ? "bg-slate-800 text-white hover:bg-slate-900" : "bg-amber-100 text-amber-900 hover:bg-amber-200"}`}
+        className={`btn-sm ${tone}`}
         pendingText="처리 중"
         doneText={null}
       >

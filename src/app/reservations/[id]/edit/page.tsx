@@ -3,6 +3,7 @@ import { Notice } from "@/components/Notice";
 import { ReservationForm } from "@/components/ReservationForm";
 import { SetupNotice } from "@/components/SetupNotice";
 import { canManage, currentActor } from "@/lib/auth";
+import { getCalendar } from "@/lib/calendar";
 import { load } from "@/lib/store/load";
 
 export const dynamic = "force-dynamic";
@@ -10,10 +11,10 @@ export const dynamic = "force-dynamic";
 export default async function EditReservationPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const loaded = await load((store) =>
-    Promise.all([store.listRooms(), store.getReservation(Number(id)), currentActor()]),
+    Promise.all([store.listRooms(), store.getReservation(Number(id)), currentActor(), getCalendar()]),
   );
   if (!loaded.ok) return <SetupNotice problem={loaded.problem} />;
-  const [rooms, r, actor] = loaded.data;
+  const [rooms, r, actor, calendar] = loaded.data;
   if (!r) notFound();
 
   return (
@@ -23,6 +24,8 @@ export default async function EditReservationPage({ params }: { params: Promise<
         <ReservationForm
           rooms={rooms}
           cancelHref={`/?date=${r.useDate}`}
+          events={calendar.events}
+          isAdmin={actor.isAdmin}
           defaults={{
             id: r.id,
             roomId: String(r.roomId),
