@@ -5,7 +5,7 @@ import { SetupNotice } from "@/components/SetupNotice";
 import { currentActor } from "@/lib/auth";
 import { afterSchoolSlots, getSchoolSettings } from "@/lib/school";
 import { load } from "@/lib/store/load";
-import { isAfterSchool } from "@/lib/store/types";
+import { AFTER_GRADE_MAX, AFTER_INSTRUCTOR_MAX, afterSchoolGrade, afterSchoolInstructor, isAfterSchool } from "@/lib/store/types";
 import { deleteSchedule, updateSchedule } from "../../actions";
 
 export const dynamic = "force-dynamic";
@@ -93,6 +93,20 @@ export default async function EditSchedulePage({
             끝
             <input type="time" name="endTime" defaultValue={s.endTime} className="field" />
           </label>
+          {after ? (
+            <>
+              <input type="hidden" name="afterSchool" value="1" />
+          <label className="space-y-1 text-sm font-semibold">
+            대상 (선택)
+            <input name="grade" defaultValue={afterSchoolGrade(s.target)} maxLength={AFTER_GRADE_MAX} placeholder="예: 1~2학년, 중등" className="field" />
+          </label>
+          <label className="space-y-1 text-sm font-semibold">
+            강사·담당 (선택)
+            <input name="instructor" defaultValue={afterSchoolInstructor(s.target)} maxLength={AFTER_INSTRUCTOR_MAX} className="field" />
+          </label>
+            </>
+          ) : (
+            <>
           <label className="space-y-1 text-sm font-semibold">
             반
             <select name="classId" defaultValue={s.classId ?? ""} className="field">
@@ -108,6 +122,8 @@ export default async function EditSchedulePage({
             반이 아니면 대상
             <input name="target" defaultValue={s.target} maxLength={30} placeholder="예: 3·4학년, 중등" className="field" />
           </label>
+            </>
+          )}
           <label className="space-y-1 text-sm font-semibold">
             장소
             <select name="roomId" defaultValue={s.roomId ?? ""} className="field">
@@ -123,6 +139,8 @@ export default async function EditSchedulePage({
             특별실이 아니면 장소 이름
             <input name="place" defaultValue={s.place || "교실"} maxLength={30} className="field" />
           </label>
+          {!after && (
+            <>
           <label className="space-y-1 text-sm font-semibold">
             맡는 교사
             <select name="teacherId" defaultValue={s.teacherId ?? ""} className="field">
@@ -134,8 +152,10 @@ export default async function EditSchedulePage({
               ))}
             </select>
           </label>
+            </>
+          )}
           <label className="space-y-1 text-sm font-semibold">
-            과목·메모
+            {after ? "과목·프로그램" : "과목·메모"}
             <input name="note" defaultValue={s.note} maxLength={40} className="field" />
           </label>
         </div>

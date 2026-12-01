@@ -18,7 +18,7 @@ import { ensureScheduled } from "@/lib/schedule";
 import { afterSchoolSlots, getSchoolSettings, pickPeriod, sharedRooms, type PeriodState } from "@/lib/school";
 import { effectiveStatus, roomNow } from "@/lib/status";
 import { load } from "@/lib/store/load";
-import { afterSchoolInstructor, isAfterSchool } from "@/lib/store/types";
+import { afterSchoolWho, isAfterSchool } from "@/lib/store/types";
 import { SUBJECT_COLORS, colorIndex, gradeBadge } from "@/lib/subjectColors";
 import { formatClock, formatDateKo, isValidDate, nowTimeInSeoul, overlaps, shiftDate, todayInSeoul, toMinutes, weekdayOf } from "@/lib/time";
 import type { Memo, Period, Reservation, Room, Schedule, SchoolClass, Teacher } from "@/lib/types";
@@ -100,7 +100,19 @@ export default async function Home({
       title: "지금 교시",
       bare: true,
       node: schoolDay && periods.length > 0 ? (
-        <BellCard elem={elemNow} after={afterNow} mid={both ? pickPeriod(school.middle, now) : null} now={now} />
+        <BellCard
+          elem={elemNow}
+          after={afterNow}
+          afterNames={
+            afterNow?.period
+              ? schedules
+                  .filter((s) => s.weekday === weekday && isAfterSchool(s) && overlaps(s.startTime, s.endTime, afterNow.period!.startTime, afterNow.period!.endTime))
+                  .map((s) => s.note || "방과후")
+              : []
+          }
+          mid={both ? pickPeriod(school.middle, now) : null}
+          now={now}
+        />
       ) : (
         <Link href="/now" className="flex h-full flex-col justify-center bg-gradient-to-br from-blue-600 to-blue-800 px-4 py-3 text-white">
           <span className="text-xs font-bold text-white/70">{isToday ? `지금 ${now}` : formatDateKo(date)}</span>
@@ -295,7 +307,19 @@ function CalendarLine({ events, next, isToday }: { events: CalendarEvent[]; next
 }
 
 /** 지금 몇 교시인지 크게 (초중등 모드면 중등도 나란히) */
-function BellCard({ elem, after, mid, now }: { elem: PeriodState; after: PeriodState | null; mid: PeriodState | null; now: string }) {
+function BellCard({
+  elem,
+  after,
+  afterNames,
+  mid,
+  now,
+}: {
+  elem: PeriodState;
+  after: PeriodState | null;
+  afterNames: string[];
+  mid: PeriodState | null;
+  now: string;
+}) {
   // 초등 정규 수업이 끝났고 방과후 시간이 남았으면 방과후로 보여 준다
   const afterTime = after && after.state !== "after";
   const items = [
@@ -317,11 +341,13 @@ function BellCard({ elem, after, mid, now }: { elem: PeriodState; after: PeriodS
         if (st.state === "in" && p) {
           big = p.label;
           sub = `${st.left}분 남음 · ${p.startTime}–${p.endTime}`;
+          // 방과후 시간이면 시간 대신 하는 과목 이름을 먼저
+          if (isAfter && afterNames.length) sub = `${afterNames.slice(0, 2).join(", ")}${afterNames.length > 2 ? ` 외 ${afterNames.length - 2}` : ""} · ${st.left}분 남음`;
           const len = toMinutes(p.endTime) - toMinutes(p.startTime);
           pct = Math.round(((len - st.left) / len) * 100);
         } else if ((st.state === "break" || st.state === "before") && p) {
           big = st.state === "break" || isAfter ? "쉬는 시간" : "수업 전";
-          sub = `${st.left}분 뒤 ${p.label}`;
+          sub = `${st.left}분 뒤 ${p.label}` + (isAfter && afterNames.length ? ` · ${afterNames[0]}${afterNames.length > 1 ? ` 외 ${afterNames.length - 1}` : ""}` : "");
         }
         return (
           <span key={label} className={`flex min-w-0 flex-1 flex-col justify-center bg-gradient-to-br px-3 py-2 text-white @md:px-4 ${bg}`}>
@@ -381,7 +407,12 @@ function NowLessons({
           </span>
         </p>
         {list.length === 0 ? (
-          <p className="text-sm text-slate-500">이 시간에는 방과후 수업이 없어요.</p>
+          <p className="text-sm text-slate-500">
+            이 시간에는 방과후 과목이 없어요.{" "}
+            <Link href="/admin#after" className="font-semibold text-orange-700 underline">
+              방과후 과목 넣기
+            </Link>
+          </p>
         ) : (
           <FitGrid minW={130} minH={34} phoneH={50} aspect={3.6} maxCols={4} gap={6} className="flex-1">
             {list.map((s) => (
@@ -391,7 +422,7 @@ function NowLessons({
                   <b className="t-keep block truncate text-orange-950">{s.note || "방과후 수업"}</b>
                   <span className="t-sub block truncate text-slate-500">
                     {s.roomId ? "📍" : "🏫"} {s.roomId ? nameOf(rooms, s.roomId) : s.place || "교실"}
-                    {afterSchoolInstructor(s.target) && ` · ${afterSchoolInstructor(s.target)}`} · {s.startTime}–{s.endTime}
+                    {afterSchoolWho(s.target) && ` · ${afterSchoolWho(s.target)}`} · {s.startTime}–{s.endTime}
                   </span>
                 </span>
               </div>

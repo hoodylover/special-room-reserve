@@ -91,13 +91,37 @@ export const AFTER_SCHOOL = "방과후";
 export function isAfterSchool(s: Pick<ScheduleInput, "classId" | "target">): boolean {
   return s.classId === null && (s.target ?? "").replace(/\s/g, "").startsWith(AFTER_SCHOOL);
 }
-/** 방과후 칸의 강사 이름 ("방과후 · 김코딩 강사" → "김코딩 강사") */
-export function afterSchoolInstructor(target: string): string {
-  return target.replace(/^\s*방과후\s*[·:\-]?\s*/, "").trim();
+/**
+ * 방과후 칸의 대상 칸에는 강사와 대상 학년을 같이 적는다.
+ * "방과후 · 김코딩 강사 / 3~6학년" (강사 없으면 "방과후 / 3~6학년")
+ */
+function afterSchoolParts(target: string): { instructor: string; grade: string } {
+  const rest = target.replace(/^\s*방과후\s*[·:\-]?\s*/, "");
+  const i = rest.indexOf("/");
+  return i < 0 ? { instructor: rest.trim(), grade: "" } : { instructor: rest.slice(0, i).trim(), grade: rest.slice(i + 1).trim() };
 }
-export function afterSchoolTarget(instructor: string): string {
-  const t = instructor.trim();
-  return (t ? `${AFTER_SCHOOL} · ${t}` : AFTER_SCHOOL).slice(0, 30);
+/** 방과후 칸의 강사 이름 ("방과후 · 김코딩 강사 / 3~6학년" → "김코딩 강사") */
+export function afterSchoolInstructor(target: string): string {
+  return afterSchoolParts(target).instructor;
+}
+/** 방과후 칸의 대상 학년 ("방과후 · 김코딩 강사 / 3~6학년" → "3~6학년") */
+export function afterSchoolGrade(target: string): string {
+  return afterSchoolParts(target).grade;
+}
+/** 강사·대상 칸 글자 수 (대상 칸 전체가 30자 안에 들어가게) */
+export const AFTER_INSTRUCTOR_MAX = 12;
+export const AFTER_GRADE_MAX = 9;
+export function afterSchoolTarget(instructor: string, grade = ""): string {
+  const t = instructor.replace(/\//g, " ").trim();
+  const g = grade.replace(/\//g, " ").trim().slice(0, AFTER_GRADE_MAX);
+  const head = t ? `${AFTER_SCHOOL} · ${t}` : AFTER_SCHOOL;
+  if (!g) return head.slice(0, 30);
+  return `${head.slice(0, 30 - g.length - 3)} / ${g}`;
+}
+/** 화면에 보일 한 줄: "3~6학년 · 김코딩 강사" */
+export function afterSchoolWho(target: string): string {
+  const { instructor, grade } = afterSchoolParts(target);
+  return [grade, instructor].filter(Boolean).join(" · ");
 }
 
 /** 특별실을 실제로 차지하는 칸인지 (겹침 검사·매주 예약 대상): 반 수업 또는 방과후 + 특별실 */
