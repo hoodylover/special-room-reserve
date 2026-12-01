@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { changeStatus } from "./actions";
 import { Dashboard, type WidgetView } from "@/components/Dashboard";
 import { DatePicker } from "@/components/DatePicker";
+import { DayDialog } from "@/components/DayDialog";
 import { FitGrid } from "@/components/FitGrid";
 import { LiveRefresh } from "@/components/LiveRefresh";
 import { MemoBoard } from "@/components/MemoBoard";
@@ -86,6 +87,11 @@ export default async function Home({
   const afterNow = elemNow.state === "after" ? pickPeriod(afterSchoolSlots(school, periods), now) : null;
   // 홈 메모 패드에는 공유 메모만 (공지사항은 공유 사항 탭에, 홈에는 최근 공지 한 줄)
   const memoList = memos.list.filter((m) => m.kind !== "notice");
+  // 특별실 칸의 교시 막대: 정규 교시 + 방과후(마지막 교시 뒤 ~ 밤까지 한 칸)
+  const slots: Slot[] = [
+    ...periods.map((p) => ({ label: String(p.no), start: p.startTime, end: p.endTime })),
+    ...(periods.length > 0 ? [{ label: "방과후", start: periods.at(-1)!.endTime, end: "23:59", wide: true }] : []),
+  ];
 
   const noRooms = (
     <p className="grid h-full place-items-center p-4 text-center text-sm text-slate-500">
@@ -124,27 +130,37 @@ export default async function Home({
     rooms: {
       title: (
         <>
-          특별실 현황 <span className="text-xs font-semibold text-slate-400">{isToday ? `지금 ${now}` : "오늘 화면에서 보여요"}</span>
+          특별실 현황 {isToday && <span className="text-xs font-semibold text-slate-400">지금 {now}</span>}
         </>
+      ),
+      aside: (
+        <DatePicker
+          date={date}
+          label={`${formatDateKo(date)}${isToday ? " · 오늘" : ""}`}
+          prev={shiftDate(date, -1)}
+          next={shiftDate(date, 1)}
+          today={today}
+        />
       ),
       node:
         rooms.length === 0 ? (
           noRooms
-        ) : isToday ? (
-          <FitGrid minW={110} minH={44} phoneH={76} aspect={2}>
+        ) : (
+          <FitGrid minW={120} minH={56} phoneH={96} aspect={1.9}>
             {rooms.map((room) => (
-              <NowTile key={room.id} room={room} list={byRoom.get(room.id) ?? []} now={now} />
+              <RoomDayTile
+                key={room.id}
+                room={room}
+                list={byRoom.get(room.id) ?? []}
+                date={date}
+                today={today}
+                now={now}
+                isToday={isToday}
+                slots={slots}
+                actor={actor}
+              />
             ))}
           </FitGrid>
-        ) : (
-          <p className="grid h-full place-items-center text-center text-sm text-slate-500">
-            <span>
-              지금 상태는 오늘 날짜에서만 보여요.{" "}
-              <Link href="/" className="font-semibold text-blue-700 underline">
-                오늘로
-              </Link>
-            </span>
-          </p>
         ),
     },
     lessons: {
@@ -210,39 +226,6 @@ export default async function Home({
           broken={!memos.ok}
         />
       ),
-    },
-    list: {
-      title: "예약 목록",
-      bare: true,
-      node:
-        rooms.length === 0 ? (
-          noRooms
-        ) : (
-          <div className="fit-box flex h-full flex-col">
-            <div className="sticky top-0 z-10 shrink-0 border-b border-slate-100 bg-white">
-              <DatePicker
-                date={date}
-                label={`${formatDateKo(date)}${isToday ? " · 오늘" : ""}`}
-                prev={shiftDate(date, -1)}
-                next={shiftDate(date, 1)}
-                today={today}
-              />
-            </div>
-            <div className="min-h-0 flex-1 overflow-auto px-1 py-1">
-              <FitGrid minW={220} minH={30} aspect={9} maxCols={3} grow gap={0} className="gap-x-3">
-                {rooms.map((room) => (
-                  <RoomRow key={room.id} room={room} date={date} today={today} now={now} list={byRoom.get(room.id) ?? []} actor={actor} />
-                ))}
-              </FitGrid>
-            </div>
-            <p className="hide-short shrink-0 border-t border-slate-100 px-4 py-2 text-xs text-slate-500">
-              특별실 이름을 누르면 그날 예약을 자세히 보고 고칠 수 있어요. 특별실 컴퓨터에서 사용 여부를 묻게 하려면{" "}
-              <Link href="/pc" className="font-semibold text-blue-700 underline">
-                특별실 PC 연결
-              </Link>
-            </p>
-          </div>
-        ),
     },
   };
 
@@ -476,113 +459,144 @@ function NowLessons({
   );
 }
 
-function NowTile({ room, list, now }: { room: Room; list: Reservation[]; now: string }) {
-  const s = roomNow(list, now);
-  const busy = s.kind === "busy";
-  return (
-    <Link
-      href={`/rooms/${room.id}`}
-      className={`fit-tile min-h-0 min-w-0 overflow-hidden rounded-xl text-white shadow-sm transition active:scale-[0.98] ${
-        busy ? "bg-rose-600 hover:bg-rose-700" : "bg-emerald-600 hover:bg-emerald-700"
-      }`}
-    >
-      {/* 칸 크기(cqh·cqw)에 맞춘 여백은 안쪽 상자에 줘야 칸 기준으로 계산된다 */}
-      <span className="flex h-full flex-col justify-center gap-[5cqh] px-[min(0.8rem,6cqw)] py-[min(0.8rem,8cqh)]">
-      <span className="t-name shrink-0 truncate font-extrabold">{room.name}</span>
-      {busy ? (
-        <span className="min-w-0">
-          <b className="t-main block truncate">사용 중 · {s.current.endTime}까지</b>
-          <span className="t-sub block truncate opacity-90">{s.current.roleLabel}</span>
-        </span>
-      ) : (
-        <span className="min-w-0">
-          <b className="t-main block truncate">비어 있음 · 바로 사용</b>
-          <span className="t-sub block truncate opacity-90">{s.next ? `다음 ${s.next.startTime} ${s.next.roleLabel}` : "오늘 남은 예약 없음"}</span>
-        </span>
-      )}
-      </span>
-    </Link>
-  );
+interface Slot {
+  label: string;
+  start: string;
+  end: string;
+  wide?: boolean;
 }
 
-const CHIP: Record<string, string> = {
-  reserved: "bg-blue-50 text-blue-800 ring-blue-200",
-  in_use: "bg-rose-50 text-rose-700 ring-rose-200",
-  done: "bg-slate-50 text-slate-500 ring-slate-200",
-  unused: "bg-amber-50 text-amber-800 ring-amber-200 line-through",
-};
-
-/** 특별실 한 줄: 이름 + 예약 시간 칩. 누르면 펼쳐서 자세히 보고 고친다. */
-function RoomRow({
+/**
+ * 특별실 한 칸 (고른 날짜 기준).
+ * - 오늘: 지금 사용 중(빨강)·비어 있음(초록)을 크게. 누르면 특별실 화면에서 바로 사용.
+ * - 다른 날: 그날 예약 수. 누르면 그날 예약을 자세히 보고 고친다.
+ * - 아래 교시 막대: 예약이 있는 교시가 칠해진다.
+ */
+function RoomDayTile({
   room,
+  list,
   date,
   today,
   now,
-  list,
+  isToday,
+  slots,
   actor,
 }: {
   room: Room;
+  list: Reservation[];
   date: string;
   today: string;
   now: string;
-  list: Reservation[];
+  isToday: boolean;
+  slots: Slot[];
   actor: Actor;
 }) {
   const sorted = [...list].sort((a, b) => a.startTime.localeCompare(b.startTime));
-  const shown = sorted.slice(0, 6);
+  const taken = sorted.filter((r) => r.status !== "unused");
+  const s = roomNow(list, now);
+  const busy = isToday && s.kind === "busy";
+  const past = date < today;
+
+  const tone = isToday
+    ? busy
+      ? "bg-rose-600 text-white hover:bg-rose-700"
+      : "bg-emerald-600 text-white hover:bg-emerald-700"
+    : "bg-white text-slate-900 ring-1 ring-inset ring-slate-200 hover:bg-blue-50";
+
+  let main: string;
+  let sub: string;
+  if (isToday && s.kind === "busy") {
+    main = `사용 중 · ${s.current.endTime}까지`;
+    sub = s.current.roleLabel + (s.next ? ` · 다음 ${s.next.startTime}` : "");
+  } else if (isToday) {
+    main = "비어 있음 · 바로 사용";
+    sub = s.next ? `다음 ${s.next.startTime} ${s.next.roleLabel}` : "오늘 남은 예약 없음";
+  } else {
+    main = taken.length > 0 ? `예약 ${taken.length}건` : past ? "예약 없었음" : "예약 없음 · 비어 있음";
+    sub = taken.map((r) => `${r.startTime} ${r.roleLabel}`).join(" · ");
+  }
+
+  const strip = slots.length > 0 && (
+    <span className="t-strip flex w-full shrink-0 gap-[2px]" aria-hidden>
+      {slots.map((sl) => {
+        const hit = taken.some((r) => overlaps(r.startTime, r.endTime, sl.start, sl.end));
+        const gone = isToday && sl.end <= now;
+        const cell = isToday
+          ? hit
+            ? `bg-white ${busy ? "text-rose-700" : "text-emerald-700"}`
+            : "bg-white/20 text-white/80"
+          : hit
+            ? "bg-blue-600 text-white"
+            : "bg-slate-100 text-slate-400";
+        return (
+          <span
+            key={sl.label}
+            className={`grid min-w-0 place-items-center overflow-hidden rounded-[4px] font-bold tabular-nums ${sl.wide ? "flex-[2.2]" : "flex-1"} ${cell} ${gone ? "opacity-50" : ""}`}
+          >
+            {sl.label}
+          </span>
+        );
+      })}
+    </span>
+  );
+
+  const body = (
+    <span className="flex h-full flex-col justify-center gap-[4cqh] px-[min(0.8rem,6cqw)] py-[min(0.7rem,7cqh)] text-left">
+      <span className="t-name block shrink-0 truncate pr-7 font-extrabold">{room.name}</span>
+      <b className="t-main block min-w-0 truncate">{main}</b>
+      {strip}
+      {sub && <span className={`t-sub block min-w-0 truncate ${isToday ? "opacity-90" : "text-slate-500"}`}>{sub}</span>}
+    </span>
+  );
+
+  const detail = (
+    <>
+      {sorted.length === 0 ? (
+        <p className="px-4 py-6 text-center text-sm text-slate-500">이날은 예약이 없어요.</p>
+      ) : (
+        <ul className="divide-y divide-slate-100">
+          {sorted.map((r) => (
+            <ReservationRow key={r.id} r={r} date={date} today={today} now={now} mine={canManage(r, actor)} />
+          ))}
+        </ul>
+      )}
+      <div className="flex flex-wrap gap-2 border-t border-slate-100 px-4 py-3">
+        {!past && (
+          <Link href={`/reservations/new?date=${date}&room=${room.id}`} className="btn-sm bg-blue-600 text-white hover:bg-blue-700">
+            + {room.name} 예약
+          </Link>
+        )}
+        <Link href={`/rooms/${room.id}`} className="btn-sm text-slate-600 ring-1 ring-inset ring-slate-200 hover:bg-slate-100">
+          특별실 화면 (지금 바로 사용) →
+        </Link>
+      </div>
+    </>
+  );
+  const title = `${room.name} · ${formatDateKo(date)}`;
+
   return (
-    <div className="@container/row min-w-0 border-b border-slate-100">
-      <details className="group h-full">
-        <summary className="flex h-full min-h-[2.1rem] cursor-pointer list-none items-center gap-3 rounded-lg px-3 py-1 hover:bg-slate-50 group-open:h-auto group-open:py-2 [&::-webkit-details-marker]:hidden">
-          <span className="w-4 shrink-0 text-slate-400 transition group-open:rotate-90" aria-hidden>
-            ›
-          </span>
-          <span className="w-20 shrink-0 truncate font-bold @min-[24rem]/row:w-28">{room.name}</span>
-          <span className="flex max-h-[1.45rem] min-w-0 flex-1 flex-wrap gap-1 overflow-hidden">
-            {sorted.length === 0 ? (
-              <span className="text-sm text-slate-400">예약 없음</span>
-            ) : (
-              <>
-                {shown.map((r) => {
-                  const eff = effectiveStatus(r, today, now);
-                  return (
-                    <span
-                      key={r.id}
-                      title={`${r.startTime}–${r.endTime} ${r.roleLabel} ${r.purpose}`}
-                      className={`inline-flex max-w-full items-center gap-1 overflow-hidden whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${CHIP[eff.status]}`}
-                    >
-                      {eff.status === "in_use" && <span className="size-1.5 animate-pulse rounded-full bg-rose-500" aria-hidden />}
-                      {r.startTime}–{r.endTime}
-                      <span className="max-w-24 truncate font-medium opacity-80">{r.roleLabel}</span>
-                    </span>
-                  );
-                })}
-                {sorted.length > shown.length && (
-                  <span className="text-xs font-semibold text-slate-500">+{sorted.length - shown.length}</span>
-                )}
-              </>
-            )}
-          </span>
-          <span className="hidden shrink-0 text-xs font-semibold text-slate-400 @min-[24rem]/row:inline">{sorted.length > 0 && `${sorted.length}건`}</span>
-        </summary>
-        <div className="border-t border-slate-100 bg-slate-50/60">
-          {sorted.length > 0 && (
-            <ul className="divide-y divide-slate-100">
-              {sorted.map((r) => (
-                <ReservationRow key={r.id} r={r} date={date} today={today} now={now} mine={canManage(r, actor)} />
-              ))}
-            </ul>
+    <div className={`fit-tile relative min-h-0 min-w-0 overflow-hidden rounded-xl shadow-sm transition active:scale-[0.98] ${tone}`}>
+      {isToday ? (
+        <>
+          <Link href={`/rooms/${room.id}`} className="block h-full">
+            {body}
+          </Link>
+          {taken.length > 0 && (
+          <DayDialog
+            title={title}
+            label={`${room.name} 오늘 예약 ${taken.length}건 자세히`}
+            className="absolute right-1.5 top-1.5 rounded-lg bg-white/20 px-1.5 py-0.5 text-xs font-bold text-white hover:bg-white/35"
+            trigger={<>≡ {taken.length}</>}
+          >
+            {detail}
+          </DayDialog>
           )}
-          <div className="flex flex-wrap gap-2 px-4 py-2.5">
-            <Link href={`/reservations/new?date=${date}&room=${room.id}`} className="btn-sm text-blue-700 ring-1 ring-inset ring-blue-200 hover:bg-blue-50">
-              + {room.name} 예약
-            </Link>
-            <Link href={`/rooms/${room.id}`} className="btn-sm text-slate-600 hover:bg-slate-100">
-              특별실 화면 →
-            </Link>
-          </div>
-        </div>
-      </details>
+        </>
+      ) : (
+        <DayDialog title={title} label={`${room.name} ${formatDateKo(date)} 예약 자세히`} className="block h-full w-full" trigger={body}>
+          {detail}
+        </DayDialog>
+      )}
     </div>
   );
 }
