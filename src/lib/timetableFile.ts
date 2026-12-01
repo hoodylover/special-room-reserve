@@ -1,6 +1,6 @@
 import "server-only";
 import ExcelJS from "exceljs";
-import { AFTER_SCHOOL, afterSchoolInstructor, afterSchoolTarget, isAfterSchool, isRoomLesson } from "./store/types";
+import { AFTER_SCHOOL, afterSchoolGrade, afterSchoolInstructor, afterSchoolTarget, isAfterSchool, isRoomLesson } from "./store/types";
 import { isValidTime, overlaps } from "./time";
 import type { Period, Room, Schedule, ScheduleInput, SchoolClass, Teacher } from "./types";
 
@@ -268,7 +268,8 @@ export function planImport(
     const cls = normalizeClassName(r.who) ?? (classNames.has(r.who) ? r.who : null);
     // 방과후: 교사 칸은 외부 강사일 수 있어 교사로 등록하지 않고 대상에 같이 적는다
     const after = !cls && r.who.replace(/\s/g, "").startsWith(AFTER_SCHOOL);
-    const target = cls ? "" : after ? afterSchoolTarget(r.teacher) : r.who.slice(0, 30);
+    // "방과후 3~4학년"처럼 적으면 뒤쪽을 대상 학년으로 본다
+    const target = cls ? "" : after ? afterSchoolTarget(r.teacher, r.who.replace(/^\s*방과후\s*[·:\-]?\s*/, "")) : r.who.slice(0, 30);
     if (!cls && !target) {
       problems.push(`${where}: 반·대상 칸이 비어 있어요.`);
       continue;
@@ -392,7 +393,7 @@ export function scheduleToSheetRows(
         day: DAY_LABEL[s.weekday] ?? String(s.weekday),
         period: p ? String(p.no) : `${s.startTime}~${s.endTime}`,
         place: s.roomId ? name(rooms, s.roomId) : s.place || "교실",
-        who: s.classId ? name(classes, s.classId) : isAfterSchool(s) ? AFTER_SCHOOL : s.target,
+        who: s.classId ? name(classes, s.classId) : isAfterSchool(s) ? [AFTER_SCHOOL, afterSchoolGrade(s.target)].filter(Boolean).join(" ") : s.target,
         teacher: isAfterSchool(s) ? afterSchoolInstructor(s.target) : name(teachers, s.teacherId),
         note: s.note,
       };

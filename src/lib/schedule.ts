@@ -2,7 +2,7 @@ import "server-only";
 import { blockedOn, getCalendar } from "./calendar";
 import { releaseNoResponse } from "./checkin";
 import { getStore } from "./store";
-import { afterSchoolInstructor, isAfterSchool, isRoomLesson } from "./store/types";
+import { afterSchoolWho, isAfterSchool, isRoomLesson } from "./store/types";
 import { todayInSeoul, weekdayOf } from "./time";
 import { ConflictError, DuplicateError } from "./types";
 
@@ -64,7 +64,7 @@ async function createScheduled(date: string): Promise<void> {
           useDate: date,
           startTime: s.startTime,
           endTime: s.endTime,
-          purpose: after ? [s.note, afterSchoolInstructor(s.target)].filter(Boolean).join(" · ") || "방과후 수업" : s.note || "정규 시간표",
+          purpose: after ? [s.note, afterSchoolWho(s.target)].filter(Boolean).join(" · ") || "방과후 수업" : s.note || "정규 시간표",
           roleLabel: after
             ? `방과후 ${s.note}`.trim().slice(0, 40)
             : [cls?.name, teacher?.name].filter(Boolean).join(" ") || "시간표",

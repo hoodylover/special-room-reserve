@@ -7,9 +7,10 @@ import { currentActor } from "@/lib/auth";
 import { afterSchoolSlots, getSchoolSettings } from "@/lib/school";
 import { load } from "@/lib/store/load";
 import { overlaps } from "@/lib/time";
-import { afterSchoolInstructor, isAfterSchool } from "@/lib/store/types";
+import { afterSchoolWho, isAfterSchool } from "@/lib/store/types";
 import type { Schedule } from "@/lib/types";
-import { addAfterSchool, addSchedule, deleteSchedule } from "../actions";
+import { AfterSchoolForm } from "@/components/AfterSchoolForm";
+import { addSchedule, deleteSchedule } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -68,8 +69,6 @@ export default async function TimetablePage({
   const hasClassroom = schedules.some((s) => s.roomId === null);
   // 방과후 시간 (관리 → 방과후 시간에서 정한 1부·2부, 없으면 기본값)
   const afterSlots = afterSchoolSlots(school, periods);
-  const afterStart = afterSlots[0].startTime;
-  const afterEnd = afterSlots[0].endTime;
 
   const who = (s: Schedule) => (s.classId ? name(classes, s.classId) : s.target);
   const where = (s: Schedule) => (s.roomId ? name(rooms, s.roomId) : s.place || "교실");
@@ -230,7 +229,7 @@ export default async function TimetablePage({
                             {s.startTime}–{s.endTime}
                             {view.kind !== "room" && s.roomId ? ` · ${name(rooms, s.roomId)}` : ""}
                           </p>
-                          {afterSchoolInstructor(s.target) && <p className="truncate text-[11px] text-slate-600">{afterSchoolInstructor(s.target)}</p>}
+                          {afterSchoolWho(s.target) && <p className="truncate text-[11px] text-slate-600">{afterSchoolWho(s.target)}</p>}
                         </Link>
                         <form action={deleteSchedule}>
                           <input type="hidden" name="id" value={s.id} />
@@ -331,84 +330,19 @@ export default async function TimetablePage({
       </form>
 
       {/* 방과후 */}
-      <form key={`after-${selfPath}`} id="after" action={addAfterSchool} className="scroll-mt-4 space-y-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-orange-200">
+      <section id="after" className="scroll-mt-4 space-y-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-orange-200">
         <h2 className="text-lg font-bold">
-          <span className="mr-2 rounded-md bg-orange-100 px-2 py-0.5 text-sm text-orange-800">방과후</span>방과후 수업 넣기
+          <span className="mr-2 rounded-md bg-orange-100 px-2 py-0.5 text-sm text-orange-800">방과후</span>방과후 과목 넣기
         </h2>
-        <p className="text-sm text-slate-600">특별실을 고르면 매주 그 시간이 예약돼서 홈과 특별실 화면에 &lsquo;방과후&rsquo;로 보여요.</p>
-        <input type="hidden" name="returnTo" value={selfPath} />
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="space-y-1 text-sm font-semibold">
-            프로그램
-            <input name="note" required maxLength={40} placeholder="예: 로봇 코딩, 바이올린" className="field" />
-          </label>
-          <label className="space-y-1 text-sm font-semibold">
-            강사 (선택)
-            <input name="instructor" maxLength={20} placeholder="예: 코딩 강사" className="field" />
-          </label>
-          <label className="space-y-1 text-sm font-semibold">
-            장소
-            <select name="roomId" defaultValue={view.kind === "room" ? view.id : ""} className="field">
-              <option value="">교실 (특별실 아님)</option>
-              {rooms.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        <fieldset className="space-y-1.5">
-          <legend className="text-sm font-semibold">
-            시간{" "}
-            <Link href="/admin#after-times" className="text-xs font-semibold text-blue-700 underline">
-              방과후 시간 바꾸기
-            </Link>
-          </legend>
-          <div className="flex flex-wrap gap-2">
-            {afterSlots.map((p, i) => (
-              <label
-                key={p.no}
-                className="flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-2 text-sm ring-1 ring-slate-200 has-[:checked]:bg-orange-50 has-[:checked]:ring-orange-400"
-              >
-                <input type="radio" name="slot" value={p.no} defaultChecked={i === 0} />
-                <b>{p.label}</b>
-                <span className="tabular-nums text-slate-500">
-                  {p.startTime}–{p.endTime}
-                </span>
-              </label>
-            ))}
-            <label className="flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-2 text-sm ring-1 ring-slate-200 has-[:checked]:bg-orange-50 has-[:checked]:ring-orange-400">
-              <input type="radio" name="slot" value="" />
-              <b>직접 입력</b>
-            </label>
-          </div>
-          <div className="grid max-w-sm grid-cols-2 gap-2">
-            <label className="space-y-1 text-xs font-semibold text-slate-600">
-              시작 (직접 입력할 때)
-              <input type="time" name="startTime" defaultValue={afterStart} className="field" />
-            </label>
-            <label className="space-y-1 text-xs font-semibold text-slate-600">
-              끝 (직접 입력할 때)
-              <input type="time" name="endTime" defaultValue={afterEnd} className="field" />
-            </label>
-          </div>
-        </fieldset>
-        <fieldset className="space-y-1">
-          <legend className="text-sm font-semibold">요일 (여러 개 가능)</legend>
-          <div className="flex flex-wrap gap-2">
-            {DAYS.map((d) => (
-              <label key={d} className="flex items-center gap-1.5 rounded-lg px-3 py-2 ring-1 ring-slate-200 has-[:checked]:bg-orange-50 has-[:checked]:ring-orange-400">
-                <input type="checkbox" name="weekday" value={d} />
-                {DAY_LABEL[d]}
-              </label>
-            ))}
-          </div>
-        </fieldset>
-        <SubmitButton className="btn-primary w-full" pendingText="넣는 중" doneText="넣음">
-          방과후 넣기 (매주 반복)
-        </SubmitButton>
-      </form>
+        <p className="text-sm text-slate-600">
+          특별실을 고르면 매주 그 시간이 예약돼서 홈과 특별실 화면에 &lsquo;방과후&rsquo;로 보여요. 넣은 과목 목록은{" "}
+          <Link href="/admin#after" className="font-semibold text-blue-700 underline">
+            관리 → 방과후 과목
+          </Link>
+          에서 한눈에 보고 고칠 수 있어요.
+        </p>
+        <AfterSchoolForm rooms={rooms} slots={afterSlots} returnTo={selfPath} defaultRoomId={view.kind === "room" ? view.id : null} />
+      </section>
     </main>
   );
 }

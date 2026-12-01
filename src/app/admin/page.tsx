@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { SetupNotice } from "@/components/SetupNotice";
+import { AfterSchoolForm } from "@/components/AfterSchoolForm";
+import { afterSubjects } from "@/lib/afterSchool";
 import { adminConfigured, currentActor } from "@/lib/auth";
 import { CALENDAR_KIND_LABEL, getCalendar, rangeLabel } from "@/lib/calendar";
 import { CHECK_MODE_LABEL, CHECK_MODES, NO_SHOW_CHOICES, getCheckinSettings, modeOf } from "@/lib/checkin";
@@ -13,6 +15,7 @@ import {
   deleteCalendarEvent,
   saveTermEnd,
   addRooms,
+  deleteAfterSchool,
   deleteClass,
   deleteRoom,
   deleteTeacher,
@@ -105,6 +108,7 @@ export default async function AdminPage() {
   const afterSlots = afterSchoolSlots(school, periods);
   const afterRows = Array.from({ length: 4 }, (_, i) => afterSlots[i] ?? null);
   const afterLessons = schedules.filter(isAfterSchool);
+  const subjects = afterSubjects(schedules);
 
   return (
     <main className="space-y-4">
@@ -302,7 +306,7 @@ export default async function AdminPage() {
 
       <Card id="after-times" title="방과후 시간">
         <p className="text-sm text-slate-600">
-          정규 수업이 끝난 뒤 방과후 시간을 적어 두면 홈과 &lsquo;지금 전담 수업&rsquo;에서 그 시간에 <b>방과후</b>로 보여요. 방과후 수업을 넣을 때도 이 시간을 바로 고를 수 있어요.
+          정규 수업이 끝난 뒤 방과후 시간을 적어 두면 홈과 &lsquo;지금 전담 수업&rsquo;에서 그 시간에 <b>방과후</b>로 보여요. 과목은 바로 아래 &lsquo;방과후 과목&rsquo;에서 넣어요.
           {!school.after && <span className="text-amber-700"> 아직 정하지 않아서 기본값(마지막 교시 뒤 ~ 16:00)이 들어가 있어요.</span>}
         </p>
         <form action={saveAfterTimes} className="space-y-3">
@@ -333,6 +337,51 @@ export default async function AdminPage() {
           <p className="text-xs text-slate-500">한 칸만 쓰면 &lsquo;방과후&rsquo;, 여러 칸이면 &lsquo;방과후 1부·2부&rsquo;로 보여요. 안 쓰는 칸은 비워 두세요. 다 비우고 저장하면 기본값으로 돌아가요.</p>
           <SubmitButton className="btn-primary">방과후 시간 저장</SubmitButton>
         </form>
+      </Card>
+
+      <Card id="after" title="방과후 과목">
+        <p className="text-sm text-slate-600">
+          방과후 과목을 넣으면 홈·&lsquo;지금 전담 수업&rsquo;·시간표에 시간 대신 <b>과목 이름, 대상, 장소</b>가 보여요. 특별실을 고르면 매주 그 시간이 자동으로 예약돼요.
+        </p>
+        {subjects.length === 0 ? (
+          <p className="rounded-xl bg-orange-50 p-3 text-sm text-orange-900 ring-1 ring-orange-200">아직 넣은 방과후 과목이 없어요. 아래에서 넣어 주세요.</p>
+        ) : (
+          <ul className="divide-y divide-slate-100 rounded-xl ring-1 ring-slate-200">
+            {subjects.map((g) => (
+              <li key={g.key} className="p-3">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <b className="text-orange-950">{g.note || "방과후"}</b>
+                  {g.grade && <span className="rounded-md bg-orange-100 px-1.5 py-0.5 text-xs font-bold text-orange-800">{g.grade}</span>}
+                  <span className="text-sm text-slate-600">
+                    {g.weekdays.map((d) => "월화수목금"[d - 1]).join("·")} {g.startTime}–{g.endTime} · {g.roomId ? `📍 ${rooms.find((r) => r.id === g.roomId)?.name ?? ""}` : `🏫 ${g.place || "교실"}`}
+                    {g.instructor && ` · ${g.instructor}`}
+                  </span>
+                </div>
+                <details className="mt-1">
+                  <summary className="cursor-pointer text-xs font-semibold text-blue-700">고치기 · 빼기</summary>
+                  <div className="mt-2 space-y-2 rounded-xl bg-slate-50 p-3">
+                    <AfterSchoolForm rooms={rooms} slots={afterSlots} returnTo="/admin" edit={g} showTimesLink={false} />
+                    <form action={deleteAfterSchool} className="text-right">
+                      <input type="hidden" name="returnTo" value="/admin" />
+                      {g.ids.map((id) => (
+                        <input key={id} type="hidden" name="id" value={id} />
+                      ))}
+                      <SubmitButton className="btn-sm text-rose-700 hover:bg-rose-50" pendingText="빼는 중" doneText={null}>
+                        이 과목 빼기 (모든 요일)
+                      </SubmitButton>
+                    </form>
+                  </div>
+                </details>
+              </li>
+            ))}
+          </ul>
+        )}
+        <details open={subjects.length === 0} className="rounded-xl ring-1 ring-orange-200">
+          <summary className="cursor-pointer rounded-xl bg-orange-50 px-3 py-2 text-sm font-bold text-orange-900">+ 새 방과후 과목 넣기</summary>
+          <div className="p-3">
+            <AfterSchoolForm rooms={rooms} slots={afterSlots} returnTo="/admin" showTimesLink={false} />
+          </div>
+        </details>
       </Card>
 
       <Card id="shared" title="같이 쓰는 공간">

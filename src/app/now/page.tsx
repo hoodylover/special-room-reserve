@@ -3,7 +3,7 @@ import { LiveRefresh } from "@/components/LiveRefresh";
 import { SetupNotice } from "@/components/SetupNotice";
 import { afterSchoolSlots, getSchoolSettings, pickPeriod, type PeriodState } from "@/lib/school";
 import { load } from "@/lib/store/load";
-import { afterSchoolInstructor, isAfterSchool } from "@/lib/store/types";
+import { afterSchoolWho, isAfterSchool } from "@/lib/store/types";
 import { nowTimeInSeoul, overlaps, todayInSeoul, toMinutes, weekdayOf } from "@/lib/time";
 import { SUBJECT_BAR, SUBJECT_COLORS, colorIndex, gradeBadge } from "@/lib/subjectColors";
 import type { Period, Room, Schedule, SchoolClass, Teacher } from "@/lib/types";
@@ -297,7 +297,7 @@ function NowBanner({
   } else if (afterSt?.period && afterSt.state === "in") {
     const ap = afterSt.period;
     big = ap.label;
-    sub = `${ap.startTime}–${ap.endTime} · ${afterSt.left}분 남음` + (afterNow.length ? ` · 방과후 ${afterNow.length}개` : "");
+    sub = `${ap.startTime}–${ap.endTime} · ${afterSt.left}분 남음` + (afterNow.length ? ` · ${afterNames(afterNow)}` : "");
     const len = toMinutes(ap.endTime) - toMinutes(ap.startTime);
     pct = Math.round(((len - afterSt.left) / len) * 100);
   } else if (afterSt?.period) {
@@ -305,7 +305,7 @@ function NowBanner({
     sub = `${afterSt.left}분 뒤 ${afterSt.period.label} 시작`;
   } else {
     big = afterNow.length ? "방과후" : "수업 끝";
-    sub = afterNow.length ? `지금 방과후 ${afterNow.length}개` : "오늘 정규 수업이 끝났어요";
+    sub = afterNow.length ? `지금 ${afterNames(afterNow)}` : "오늘 정규 수업이 끝났어요";
   }
   return (
     <div className={`rounded-2xl px-4 py-3 text-white shadow-sm ${bg}`}>
@@ -359,9 +359,15 @@ function LessonCard({ s, ctx }: { s: Schedule; ctx: Ctx }) {
   );
 }
 
+/** 방과후 과목 이름 몇 개 ("로봇 코딩, 바이올린 외 1") */
+function afterNames(list: Schedule[]) {
+  const names = [...new Set(list.map((s) => s.note || "방과후"))];
+  return names.slice(0, 2).join(", ") + (names.length > 2 ? ` 외 ${names.length - 2}` : "");
+}
+
 function AfterCard({ s, ctx, live }: { s: Schedule; ctx: Ctx; live: boolean }) {
   const room = s.roomId ? nameOf(ctx.rooms, s.roomId) : s.place || "교실";
-  const who = afterSchoolInstructor(s.target);
+  const who = afterSchoolWho(s.target);
   return (
     <li className="rounded-2xl bg-orange-50 p-3 shadow-sm ring-1 ring-orange-200">
       <div className="flex items-start justify-between gap-2">

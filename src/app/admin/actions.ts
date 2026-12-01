@@ -24,7 +24,7 @@ import {
   type SchoolMode,
 } from "@/lib/school";
 import { getStore } from "@/lib/store";
-import { DEFAULT_PERIODS, afterSchoolTarget, isAfterSchool } from "@/lib/store/types";
+import { AFTER_GRADE_MAX, AFTER_INSTRUCTOR_MAX, DEFAULT_PERIODS, afterSchoolTarget, isAfterSchool } from "@/lib/store/types";
 import { isValidDate, isValidTime, todayInSeoul } from "@/lib/time";
 import { ConflictError, DuplicateError, NotFoundError } from "@/lib/types";
 
@@ -376,54 +376,123 @@ export async function addSchedule(form: FormData) {
   back(path, `시간표 ${added}칸을 배정했어요.` + (clashes.length ? ` 이미 찬 칸: ${clashes.join(", ")}` : ""));
 }
 
-/** 방과후 수업 넣기 (매주 반복). 특별실이면 반 수업처럼 예약이 생긴다. */
-export async function addAfterSchool(form: FormData) {
-  await requireAdmin();
-  const path = safeReturn(form.get("returnTo"), "/admin/timetable") + "#after";
+/** 방과후 과목 입력 칸 읽기 (넣기·고치기 공용). 잘못되면 path로 돌려보낸다. */
+async function afterSchoolFields(form: FormData, path: string) {
   const note = String(form.get("note") ?? "").trim().slice(0, 40);
-  const instructor = String(form.get("instructor") ?? "").trim().slice(0, 20);
+  const instructor = String(form.get("instructor") ?? "").trim().slice(0, AFTER_INSTRUCTOR_MAX);
+  const grade = String(form.get("grade") ?? "").trim().slice(0, AFTER_GRADE_MAX);
   const roomRaw = String(form.get("roomId") ?? "");
   const roomId = roomRaw ? Number(roomRaw) : null;
   let startTime = String(form.get("startTime") ?? "");
   let endTime = String(form.get("endTime") ?? "");
-  const weekdays = form.getAll("weekday").map(Number).filter((n) => n >= 1 && n <= 5);
+  const weekdays = [...new Set(form.getAll("weekday").map(Number).filter((n) => n >= 1 && n <= 5))];
   // 방과후 시간(1부·2부)을 고르면 그 시각, '직접 입력'이면 적은 시각
   const slotNo = Number(form.get("slot"));
-  const store = getStore();
   if (slotNo) {
-    const [school, periods] = await Promise.all([getSchoolSettings(), store.listPeriods()]);
+    const [school, periods] = await Promise.all([getSchoolSettings(), getStore().listPeriods()]);
     const slot = afterSchoolSlots(school, periods).find((x) => x.no === slotNo);
     if (slot) {
       startTime = slot.startTime;
       endTime = slot.endTime;
     }
   }
-  if (!note) fail(path, "프로그램 이름을 적어 주세요.");
+  if (!note) fail(path, "과목(프로그램) 이름을 적어 주세요.");
   if (weekdays.length === 0) fail(path, "요일을 하나 이상 골라 주세요.");
   if (!isValidTime(startTime) || !isValidTime(endTime) || startTime >= endTime) fail(path, "시작·끝 시각을 확인해 주세요.");
+  return {
+    note,
+    weekdays,
+    input: (weekday: number) => ({
+      classId: null,
+      roomId,
+      teacherId: null,
+      weekday,
+      startTime,
+      endTime,
+      note,
+      target: afterSchoolTarget(instructor, grade),
+      place: roomId ? "" : "교실",
+    }),
+  };
+}
+
+const dayList = (days: number[]) => days.map((d) => "월화수목금"[d - 1]).join(", ");
+
+/** 방과후 과목 넣기 (매주 반복). 특별실이면 반 수업처럼 예약이 생긴다. */
+export async function addAfterSchool(form: FormData) {
+  await requireAdmin();
+  const path = safeReturn(form.get("returnTo"), "/admin/timetable") + "#after";
+  const f = await afterSchoolFields(form, path);
+  const store = getStore();
   let added = 0;
-  const clashes: string[] = [];
-  for (const wd of weekdays) {
+  const clashes: number[] = [];
+  for (const wd of f.weekdays) {
     try {
-      await store.createSchedule({
-        classId: null,
-        roomId,
-        teacherId: null,
-        weekday: wd,
-        startTime,
-        endTime,
-        note,
-        target: afterSchoolTarget(instructor),
-        place: roomId ? "" : "교실",
-      });
+      await store.createSchedule(f.input(wd));
       added++;
     } catch (err) {
-      if (err instanceof ConflictError) clashes.push("월화수목금"[wd - 1]);
+      if (err instanceof ConflictError) clashes.push(wd);
       else fail(path, errText(err));
     }
   }
   forgetScheduled();
-  back(path, `방과후 ${note} ${added}칸을 넣었어요.` + (clashes.length ? ` 그 시간에 이미 수업이 있는 요일: ${clashes.join(", ")}` : ""));
+  back(path, `방과후 ${f.note} ${added}칸을 넣었어요.` + (clashes.length ? ` 그 시간에 이미 수업이 있는 요일: ${dayList(clashes)}` : ""));
+}
+
+/** 방과후 과목 고치기: 요일을 빼면 그 요일 칸을 지우고, 더하면 새로 넣는다. */
+export async function updateAfterSchool(form: FormData) {
+  await requireAdmin();
+  const path = safeReturn(form.get("returnTo"), "/admin") + "#after";
+  const ids = form.getAll("id").map(Number).filter(Boolean);
+  const f = await afterSchoolFields(form, path);
+  const store = getStore();
+  const rows = (await store.listSchedules()).filter((s) => ids.includes(s.id) && isAfterSchool(s));
+  if (rows.length === 0) fail(path, "고칠 과목을 찾지 못했어요. 새로고침해 주세요.");
+  const today = todayInSeoul();
+  const clashes: number[] = [];
+  const keep = new Set<number>();
+  // 같은 요일이 두 칸이면 하나만 남긴다
+  for (const s of rows) {
+    if (f.weekdays.includes(s.weekday) && !keep.has(s.weekday)) {
+      keep.add(s.weekday);
+      try {
+        await store.updateSchedule(s.id, f.input(s.weekday));
+        await store.deleteFutureScheduled(s.id, today);
+      } catch (err) {
+        if (err instanceof ConflictError) clashes.push(s.weekday);
+        else fail(path, errText(err));
+      }
+    } else {
+      await store.deleteFutureScheduled(s.id, today);
+      await store.deleteSchedule(s.id);
+    }
+  }
+  for (const wd of f.weekdays.filter((d) => !keep.has(d))) {
+    try {
+      await store.createSchedule(f.input(wd));
+    } catch (err) {
+      if (err instanceof ConflictError) clashes.push(wd);
+      else fail(path, errText(err));
+    }
+  }
+  forgetScheduled();
+  back(path, `방과후 '${f.note}' 과목을 고쳤어요.` + (clashes.length ? ` 그 시간에 이미 수업이 있어 못 바꾼 요일: ${dayList(clashes)}` : ""));
+}
+
+/** 방과후 과목 통째로 빼기 (모든 요일) */
+export async function deleteAfterSchool(form: FormData) {
+  await requireAdmin();
+  const path = safeReturn(form.get("returnTo"), "/admin") + "#after";
+  const ids = form.getAll("id").map(Number).filter(Boolean);
+  const store = getStore();
+  const rows = (await store.listSchedules()).filter((s) => ids.includes(s.id) && isAfterSchool(s));
+  const today = todayInSeoul();
+  for (const s of rows) {
+    await store.deleteFutureScheduled(s.id, today);
+    await store.deleteSchedule(s.id);
+  }
+  forgetScheduled();
+  back(path, `방과후 '${rows[0]?.note ?? ""}' 과목을 뺐어요.`);
 }
 
 /** 기초 시간표 한 칸 고치기. 오늘 이후 아직 안 쓴 예약은 새 내용으로 다시 만든다. */
@@ -433,6 +502,15 @@ export async function updateSchedule(form: FormData) {
   const ret = safeReturn(form.get("returnTo"), "/admin/timetable");
   const self = `/admin/timetable/${id}?back=${encodeURIComponent(ret)}`;
   const f = scheduleFields(form);
+  if (form.get("afterSchool")) {
+    // 방과후 칸: 반·교사 없이 강사·대상을 대상 칸에 같이 적는다
+    f.classId = null;
+    f.teacherId = null;
+    f.target = afterSchoolTarget(
+      String(form.get("instructor") ?? "").slice(0, AFTER_INSTRUCTOR_MAX),
+      String(form.get("grade") ?? "").slice(0, AFTER_GRADE_MAX),
+    );
+  }
   const weekday = Number(form.get("weekday"));
   let startTime = String(form.get("startTime") ?? "");
   let endTime = String(form.get("endTime") ?? "");
