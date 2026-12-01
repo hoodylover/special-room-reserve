@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
 
+/** 홈 특별실 현황 위의 날짜 고르기: ‹ 날짜 › 와 달력, 다른 날이면 「오늘」 */
 export function DatePicker({
   date,
   label,
@@ -18,56 +18,38 @@ export function DatePicker({
   today: string;
 }) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
+  const go = (d: string) => router.push(d === today ? "/" : `/?date=${d}`, { scroll: false });
 
   return (
-    <div className="p-2">
-      <div className="flex items-center gap-2">
-        <Link href={`/?date=${prev}`} className="btn-ghost" aria-label="이전 날짜">
-          ‹
-        </Link>
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
-          aria-expanded={open}
-          className="flex-1 rounded-xl px-3 py-2 text-center text-base font-bold hover:bg-slate-50"
-        >
-          {label}
-          <span className="ml-2 text-sm font-medium text-blue-700">날짜 선택</span>
-        </button>
-        <Link href={`/?date=${next}`} className="btn-ghost" aria-label="다음 날짜">
-          ›
-        </Link>
-      </div>
-      {open && (
-        <form
-          className="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-100 px-2 pt-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const v = new FormData(e.currentTarget).get("date");
-            if (v) {
-              setOpen(false);
-              router.push(`/?date=${v}`);
+    <div className="flex min-w-0 items-center gap-1">
+      <Link href={`/?date=${prev}`} scroll={false} className="btn-ghost !px-2 !py-1" aria-label="이전 날짜">
+        ‹
+      </Link>
+      <label className="relative min-w-0 cursor-pointer truncate rounded-lg px-2 py-1 text-sm font-bold hover:bg-slate-50">
+        {label}
+        <span className="ml-1 text-xs font-semibold text-blue-700">📅</span>
+        <input
+          type="date"
+          value={date}
+          aria-label="날짜 고르기"
+          onChange={(e) => e.target.value && go(e.target.value)}
+          onClick={(e) => {
+            try {
+              e.currentTarget.showPicker();
+            } catch {
+              // showPicker가 없는 브라우저는 그냥 입력칸으로
             }
           }}
-        >
-          <input
-            type="date"
-            name="date"
-            defaultValue={date}
-            required
-            className="field flex-1"
-            aria-label="날짜"
-          />
-          <button type="submit" className="btn-primary">
-            보기
-          </button>
-          {date !== today && (
-            <Link href={`/?date=${today}`} onClick={() => setOpen(false)} className="btn-secondary">
-              오늘
-            </Link>
-          )}
-        </form>
+          className="absolute inset-0 cursor-pointer opacity-0"
+        />
+      </label>
+      <Link href={`/?date=${next}`} scroll={false} className="btn-ghost !px-2 !py-1" aria-label="다음 날짜">
+        ›
+      </Link>
+      {date !== today && (
+        <Link href="/" scroll={false} className="btn-sm shrink-0 bg-blue-600 text-white hover:bg-blue-700">
+          오늘
+        </Link>
       )}
     </div>
   );

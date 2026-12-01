@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import ReactGridLayout, { type Layout } from "react-grid-layout";
+import "react-grid-layout/css/styles.css";
 import {
   COLS,
   COOKIE,
@@ -9,7 +11,8 @@ import {
   MAX_H,
   MIN_W,
   WIDGET_NAMES,
-  pack,
+  compact,
+  usedRows,
   type WidgetId,
   type WidgetLayout,
 } from "@/lib/dashboard";
@@ -17,13 +20,16 @@ import {
 export interface WidgetView {
   title: React.ReactNode;
   link?: { href: string; label: string };
+  /** 제목 줄 오른쪽에 붙는 조작 (특별실 현황의 날짜 고르기) */
+  aside?: React.ReactNode;
   /** 제목 줄 없이 내용만 (지금 교시처럼 작은 위젯) */
   bare?: boolean;
   tone?: string; // 테두리 색 등
   node: React.ReactNode;
 }
 
-const W_STEPS = [3, 4, 6, 8, 12];
+/** 위젯 사이 간격(px). 보기 화면(CSS 그리드)과 꾸미기 화면(끌어 옮기기)이 똑같아야 자리가 맞는다. */
+const GAP = 12;
 
 function save(layout: WidgetLayout[]) {
   try {
@@ -36,7 +42,8 @@ function save(layout: WidgetLayout[]) {
 /**
  * 홈 위젯 대시보드.
  * 태블릿·컴퓨터(가로 768px 이상)에서는 스크롤 없이 한 화면에 꽉 차게, 휴대폰에서는 위에서 아래로 쌓는다.
- * 「화면 꾸미기」를 누르면 위젯을 켜고 끄고, 크기와 순서를 바꿀 수 있다. 배치는 이 기기에만 저장된다.
+ * 「화면 꾸미기」를 누르면 위젯을 끌어서 옮기고, 모서리를 끌어서 크기를 바꾼다.
+ * 그동안 다른 위젯은 자리를 비켜 주거나 빈 곳으로 올라와 바로 다시 배치된다. 배치는 이 기기에만 저장된다.
  */
 export function Dashboard({
   initial,
@@ -53,10 +60,14 @@ export function Dashboard({
   const [edit, setEdit] = useState(false);
   const gridRef = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState<number | null>(null);
+  const [width, setWidth] = useState(0);
+  // 끌고 있는 동안에는 줄 높이를 고정한다 (줄 수가 바뀔 때마다 높이가 출렁이지 않게). 놓으면 다시 화면에 맞춘다.
+  const [frozenRows, setFrozenRows] = useState<number | null>(null);
 
   const update = useCallback((next: WidgetLayout[]) => {
-    setLayout(next);
-    save(next);
+    const fixed = compact(next);
+    setLayout(fixed);
+    save(fixed);
   }, []);
   const patch = (id: WidgetId, p: Partial<WidgetLayout>) => update(layout.map((w) => (w.id === id ? { ...w, ...p } : w)));
 
@@ -67,10 +78,12 @@ export function Dashboard({
       if (!el) return;
       const top = el.getBoundingClientRect().top + window.scrollY;
       setHeight(Math.max(420, window.innerHeight - top - 12));
+      setWidth(el.clientWidth);
     };
     fit();
     window.addEventListener("resize", fit);
     const ro = new ResizeObserver(fit);
+    if (gridRef.current) ro.observe(gridRef.current);
     if (gridRef.current?.parentElement) ro.observe(gridRef.current.parentElement);
     // 위에 알림 배너가 나중에 생기거나 사라져도 다시 맞춘다
     const main = gridRef.current?.closest("main");
@@ -81,49 +94,73 @@ export function Dashboard({
     };
   }, [edit]);
 
-  const { placed, rows } = pack(layout);
+  const placed = layout.filter((w) => w.on).sort((a, b) => a.y - b.y || a.x - b.x);
   const off = layout.filter((w) => !w.on);
+  const rows = frozenRows ?? usedRows(layout);
+  const rowH = height ? Math.max(40, (height - GAP * (rows - 1)) / rows) : 120;
 
-  const move = (id: WidgetId, dir: -1 | 1) => {
-    const on = layout.filter((w) => w.on);
-    const i = on.findIndex((w) => w.id === id);
-    const j = i + dir;
-    if (j < 0 || j >= on.length) return;
-    const a = layout.indexOf(on[i]);
-    const b = layout.indexOf(on[j]);
-    const next = [...layout];
-    [next[a], next[b]] = [next[b], next[a]];
-    update(next);
+  // 끌어 옮기는 판의 배치 ↔ 저장하는 배치
+  const rglLayout: Layout = placed.map((w) => ({ i: w.id, x: w.x, y: w.y, w: w.w, h: w.h, minW: MIN_W, maxW: COLS, minH: 1, maxH: MAX_H }));
+  const fromRgl = (l: Layout) =>
+    layout.map((w) => {
+      const g = l.find((x) => x.i === w.id);
+      return g ? { ...w, x: g.x, y: g.y, w: g.w, h: g.h } : w;
+    });
+  const startMove = () => setFrozenRows(usedRows(layout));
+  const endMove = (l: Layout) => {
+    setFrozenRows(null);
+    update(fromRgl(l));
   };
 
-  // 오른쪽 아래 모서리를 끌어서 크기 바꾸기
-  const startResize = (e: React.PointerEvent, it: WidgetLayout) => {
-    const grid = gridRef.current;
-    if (!grid) return;
-    e.preventDefault();
-    const rect = grid.getBoundingClientRect();
-    const colW = rect.width / COLS;
-    const rowH = rect.height / rows;
-    const sx = e.clientX;
-    const sy = e.clientY;
-    let cur = layout;
-    const onMove = (ev: PointerEvent) => {
-      const w = Math.min(COLS, Math.max(MIN_W, it.w + Math.round((ev.clientX - sx) / colW)));
-      const h = Math.min(MAX_H, Math.max(1, it.h + Math.round((ev.clientY - sy) / rowH)));
-      cur = cur.map((x) => (x.id === it.id ? { ...x, w, h } : x));
-      setLayout(cur);
-    };
-    const onUp = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      save(cur);
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-  };
+  const card = (it: WidgetLayout, editing: boolean) => {
+    const v = widgets[it.id];
+    return (
+      <section
+        aria-label={WIDGET_NAMES[it.id]}
+        className={`relative flex h-full min-h-0 flex-col overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ${
+          editing ? "cursor-grab ring-2 ring-blue-400 active:cursor-grabbing" : (v.tone ?? "ring-blue-100")
+        }`}
+      >
+        {!v.bare && (
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 px-3 pb-1.5 pt-2.5">
+            <h2 className={`flex items-center gap-2 truncate text-base font-extrabold ${v.aside ? "shrink-0" : "min-w-0"}`}>{v.title}</h2>
+            {v.aside && !editing && <div className="no-drag ml-auto min-w-0">{v.aside}</div>}
+            {v.link && !editing && (
+              <Link href={v.link.href} className="shrink-0 text-xs font-bold text-blue-700 hover:underline">
+                {v.link.label}
+              </Link>
+            )}
+          </div>
+        )}
+        <div
+          className={`@container min-h-0 flex-1 overflow-auto ${v.bare ? "" : "px-3 pb-3"} ${editing ? "pointer-events-none select-none opacity-35" : ""}`}
+        >
+          {v.node}
+        </div>
 
-  const stepW = (w: number, dir: -1 | 1) =>
-    dir > 0 ? (W_STEPS.find((s) => s > w) ?? COLS) : ([...W_STEPS].reverse().find((s) => s < w) ?? MIN_W);
+        {editing && (
+          <>
+            <div className="pointer-events-none absolute inset-0 grid place-items-center p-2">
+              <span className="rounded-xl bg-white/95 px-3 py-1.5 text-center shadow ring-1 ring-blue-200">
+                <b className="block text-base text-slate-800">✥ {WIDGET_NAMES[it.id]}</b>
+                <span className="block text-xs font-semibold text-slate-500">끌어서 옮기기</span>
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => patch(it.id, { on: false })}
+              className="no-drag absolute right-2 top-2 inline-flex h-8 items-center rounded-lg bg-rose-50 px-2 text-xs font-bold text-rose-700 ring-1 ring-rose-200 hover:bg-rose-100"
+            >
+              끄기
+            </button>
+            <span className="pointer-events-none absolute bottom-2 left-3 rounded bg-blue-600 px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-white">
+              가로 {it.w}/12 · 세로 {it.h}줄
+            </span>
+          </>
+        )}
+      </section>
+    );
+  };
 
   return (
     <div className="dash-root space-y-3">
@@ -152,7 +189,7 @@ export function Dashboard({
               <button
                 key={w.id}
                 type="button"
-                onClick={() => patch(w.id, { on: true })}
+                onClick={() => patch(w.id, { on: true, y: 99 })}
                 className="btn-sm bg-white text-blue-800 ring-1 ring-inset ring-blue-300 hover:bg-blue-100"
               >
                 + {WIDGET_NAMES[w.id]}
@@ -160,7 +197,7 @@ export function Dashboard({
             ))
           )}
           <span className="ml-auto hidden text-xs text-blue-800/80 lg:inline">
-            모서리 ◢를 끌거나 버튼으로 크기를 바꿔요. 이 기기에만 저장돼요.
+            위젯을 끌어서 옮기고, 오른쪽 아래 ◢를 끌어서 크기를 바꿔요. 다른 위젯은 알아서 자리를 바꿔요. 이 기기에만 저장돼요.
           </span>
           <button type="button" onClick={() => update(DEFAULT_LAYOUT)} className="btn-sm text-blue-800 hover:bg-blue-100">
             처음 배치로
@@ -168,120 +205,64 @@ export function Dashboard({
         </div>
       )}
 
-      <div
-        ref={gridRef}
-        className="flex flex-col gap-3 md:grid md:grid-cols-12 md:[grid-template-rows:var(--rows)] md:[height:var(--dash-h)]"
-        style={
-          {
-            "--rows": `repeat(${rows}, minmax(0, 1fr))`,
-            "--dash-h": height ? `${height}px` : "calc(100dvh - 9rem)",
-          } as React.CSSProperties
-        }
-      >
-        {placed.map((it, i) => {
-          const v = widgets[it.id];
-          return (
-            <section
-              key={it.id}
-              aria-label={WIDGET_NAMES[it.id]}
-              className={`relative flex min-h-0 flex-col overflow-hidden rounded-2xl bg-white shadow-sm ring-1 md:[grid-column:var(--c)] md:[grid-row:var(--r)] ${
-                edit ? "ring-2 ring-blue-400" : (v.tone ?? "ring-blue-100")
-              }`}
-              style={{ "--c": `${it.x + 1} / span ${it.w}`, "--r": `${it.y + 1} / span ${it.h}` } as React.CSSProperties}
-            >
-              {!v.bare && (
-                <div className="flex shrink-0 items-center justify-between gap-2 px-3 pb-1.5 pt-2.5">
-                  <h2 className="flex min-w-0 items-center gap-2 truncate text-base font-extrabold">{v.title}</h2>
-                  {v.link && !edit && (
-                    <Link href={v.link.href} className="shrink-0 text-xs font-bold text-blue-700 hover:underline">
-                      {v.link.label}
-                    </Link>
-                  )}
-                </div>
-              )}
-              <div className={`@container min-h-0 flex-1 overflow-auto ${v.bare ? "" : "px-3 pb-3"} ${edit ? "pointer-events-none select-none opacity-40" : ""}`}>
-                {v.node}
+      <div ref={gridRef} className="dash-grid">
+        {edit && width > 0 ? (
+          <ReactGridLayout
+            layout={rglLayout}
+            width={width}
+            gridConfig={{ cols: COLS, rowHeight: rowH, margin: [GAP, GAP], containerPadding: [0, 0] }}
+            dragConfig={{ enabled: true, cancel: ".no-drag", threshold: 4 }}
+            resizeConfig={{
+              enabled: true,
+              handles: ["se"],
+              handleComponent: (_axis, ref) => (
+                <span
+                  ref={ref as React.Ref<HTMLSpanElement>}
+                  aria-label="끌어서 크기 바꾸기"
+                  className="react-resizable-handle dash-resize absolute bottom-0 right-0 z-10 flex size-9 cursor-nwse-resize touch-none items-end justify-end rounded-tl-xl bg-blue-600 p-1.5 text-sm leading-none text-white"
+                >
+                  ◢
+                </span>
+              ),
+            }}
+            onLayoutChange={(l) => setLayout(compact(fromRgl(l)))}
+            onDragStart={startMove}
+            onResizeStart={startMove}
+            onDragStop={(l) => endMove(l)}
+            onResizeStop={(l) => endMove(l)}
+          >
+            {placed.map((it) => (
+              <div key={it.id}>{card(it, true)}</div>
+            ))}
+          </ReactGridLayout>
+        ) : (
+          <div
+            className="flex flex-col gap-3 md:grid md:grid-cols-12 md:gap-[var(--gap)] md:[grid-template-rows:var(--rows)] md:[height:var(--dash-h)]"
+            style={
+              {
+                "--gap": `${GAP}px`,
+                "--rows": `repeat(${rows}, minmax(0, 1fr))`,
+                "--dash-h": height ? `${height}px` : "calc(100dvh - 9rem)",
+              } as React.CSSProperties
+            }
+          >
+            {placed.map((it) => (
+              <div
+                key={it.id}
+                className="min-h-0 md:[grid-column:var(--c)] md:[grid-row:var(--r)]"
+                style={{ "--c": `${it.x + 1} / span ${it.w}`, "--r": `${it.y + 1} / span ${it.h}` } as React.CSSProperties}
+              >
+                {card(it, false)}
               </div>
-
-              {edit && (
-                <>
-                  <div className="absolute inset-x-2 top-2 flex flex-wrap items-center gap-1 rounded-xl bg-white/95 p-1.5 shadow ring-1 ring-blue-200">
-                    <b className="mr-auto truncate px-1 text-sm text-slate-800">{WIDGET_NAMES[it.id]}</b>
-                    <Ctl label="앞으로" onClick={() => move(it.id, -1)} disabled={i === 0}>
-                      ◀
-                    </Ctl>
-                    <Ctl label="뒤로" onClick={() => move(it.id, 1)} disabled={i === placed.length - 1}>
-                      ▶
-                    </Ctl>
-                    <span className="mx-0.5 h-5 w-px bg-slate-200" aria-hidden />
-                    <Ctl label="좁게" onClick={() => patch(it.id, { w: stepW(it.w, -1) })} disabled={it.w <= MIN_W}>
-                      ↔−
-                    </Ctl>
-                    <Ctl label="넓게" onClick={() => patch(it.id, { w: stepW(it.w, 1) })} disabled={it.w >= COLS}>
-                      ↔+
-                    </Ctl>
-                    <Ctl label="낮게" onClick={() => patch(it.id, { h: it.h - 1 })} disabled={it.h <= 1}>
-                      ↕−
-                    </Ctl>
-                    <Ctl label="높게" onClick={() => patch(it.id, { h: it.h + 1 })} disabled={it.h >= MAX_H}>
-                      ↕+
-                    </Ctl>
-                    <span className="mx-0.5 h-5 w-px bg-slate-200" aria-hidden />
-                    <Ctl label="끄기" onClick={() => patch(it.id, { on: false })} danger>
-                      끄기
-                    </Ctl>
-                  </div>
-                  <span className="pointer-events-none absolute bottom-2 left-3 rounded bg-blue-600 px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-white">
-                    가로 {it.w}/12 · 세로 {it.h}줄
-                  </span>
-                  <button
-                    type="button"
-                    aria-label="끌어서 크기 바꾸기"
-                    onPointerDown={(e) => startResize(e, it)}
-                    className="absolute bottom-0 right-0 flex size-9 cursor-nwse-resize touch-none items-end justify-end rounded-tl-xl bg-blue-600 p-1.5 text-sm leading-none text-white"
-                  >
-                    ◢
-                  </button>
-                </>
-              )}
-            </section>
-          );
-        })}
-        {placed.length === 0 && (
-          <p className="col-span-12 row-span-full grid place-items-center rounded-2xl bg-white p-6 text-center text-slate-500 ring-1 ring-slate-200">
-            켜 둔 위젯이 없어요. 위 「꺼 둔 위젯」에서 다시 켜 주세요.
-          </p>
+            ))}
+            {placed.length === 0 && (
+              <p className="col-span-12 row-span-full grid place-items-center rounded-2xl bg-white p-6 text-center text-slate-500 ring-1 ring-slate-200">
+                켜 둔 위젯이 없어요. 「화면 꾸미기」 → 「꺼 둔 위젯」에서 다시 켜 주세요.
+              </p>
+            )}
+          </div>
         )}
       </div>
     </div>
-  );
-}
-
-function Ctl({
-  label,
-  onClick,
-  disabled,
-  danger,
-  children,
-}: {
-  label: string;
-  onClick: () => void;
-  disabled?: boolean;
-  danger?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      title={label}
-      aria-label={label}
-      onClick={onClick}
-      disabled={disabled}
-      className={`inline-flex h-8 min-w-8 items-center justify-center rounded-lg px-1.5 text-xs font-bold disabled:opacity-30 ${
-        danger ? "bg-rose-50 text-rose-700 hover:bg-rose-100" : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-      }`}
-    >
-      {children}
-    </button>
   );
 }

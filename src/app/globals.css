@@ -49,9 +49,20 @@ body:has(.dash-root) .page-wrap {
   font-size: clamp(0.68rem, min(12cqh, 6.2cqw), 1.05rem);
   line-height: 1.25;
 }
+/* 특별실 칸 아래 교시 막대 (예약 있는 교시가 칠해짐) */
+.fit-tile .t-strip {
+  height: clamp(0.95rem, 17cqh, 1.7rem);
+  font-size: clamp(0.6rem, min(10cqh, 4.6cqw), 0.95rem);
+  line-height: 1;
+}
 /* 칸이 낮으면 덜 중요한 줄은 숨긴다 */
-@container (max-height: 4.6rem) {
+@container (max-height: 6.2rem) {
   .fit-tile .t-sub {
+    display: none;
+  }
+}
+@container (max-height: 3.4rem) {
+  .fit-tile .t-strip {
     display: none;
   }
 }
@@ -188,4 +199,19 @@ body[data-nav-pending] #page {
   to {
     background-position: -100% 0;
   }
+}
+
+/* 화면 꾸미기: 위젯을 끌 때 놓일 자리 표시 */
+.dash-grid .react-grid-item.react-grid-placeholder {
+  background: #3b82f6;
+  opacity: 0.18;
+  border-radius: 1rem;
+}
+.dash-grid .react-grid-item > .react-resizable-handle.dash-resize {
+  opacity: 1;
+  width: 2.25rem;
+  height: 2.25rem;
+}
+.dash-grid .react-grid-item > .react-resizable-handle.dash-resize::after {
+  content: none;
 }
