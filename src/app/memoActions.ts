@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { actorLabel, currentActor } from "@/lib/auth";
 import { getStore } from "@/lib/store";
-import { MEMO_COLORS, type MemoColor } from "@/lib/types";
+import { MEMO_COLORS, type MemoColor, type MemoKind } from "@/lib/types";
 
 function back(raw: FormDataEntryValue | null, notice: string, failed = false): never {
   const s = String(raw ?? "");
@@ -12,7 +12,8 @@ function back(raw: FormDataEntryValue | null, notice: string, failed = false): n
   url.searchParams.set("notice", notice);
   if (failed) url.searchParams.set("tone", "error");
   else url.searchParams.delete("tone");
-  url.hash = "memos";
+  // 홈에서는 메모 위젯으로, 공유 사항 탭에서는 그 자리 그대로
+  url.hash = url.pathname === "/" ? "memos" : "";
   revalidatePath("/", "layout");
   redirect(url.pathname + url.search + url.hash);
 }
@@ -22,12 +23,14 @@ export async function addMemo(form: FormData) {
   const ret = form.get("returnTo");
   const actor = await currentActor();
   if (!actor.teacher && !actor.isAdmin) back(ret, "메모는 교사 코드로 들어온 뒤 남길 수 있어요.", true);
-  const body = String(form.get("body") ?? "").trim().slice(0, 300);
-  if (!body) back(ret, "메모 내용을 적어 주세요.", true);
+  const kind: MemoKind = form.get("kind") === "notice" ? "notice" : "memo";
+  const body = String(form.get("body") ?? "").trim().slice(0, kind === "notice" ? 1000 : 300);
+  if (!body) back(ret, kind === "notice" ? "공지 내용을 적어 주세요." : "메모 내용을 적어 주세요.", true);
   const c = String(form.get("color") ?? "yellow") as MemoColor;
   const roomRaw = Number(form.get("roomId"));
   try {
     await getStore().createMemo({
+      kind,
       body,
       author: actorLabel(actor).slice(0, 40),
       teacherId: actor.teacher?.id ?? null,
@@ -36,9 +39,15 @@ export async function addMemo(form: FormData) {
     });
   } catch (err) {
     console.error(err);
-    back(ret, "메모를 저장하지 못했어요. 관리자에게 supabase/migrations/004 실행을 부탁해 주세요.", true);
+    back(
+      ret,
+      kind === "notice"
+        ? "공지를 저장하지 못했어요. 관리자에게 supabase/migrations/005_notices.sql 실행을 부탁해 주세요."
+        : "메모를 저장하지 못했어요. 관리자에게 supabase/migrations/004 실행을 부탁해 주세요.",
+      true,
+    );
   }
-  back(ret, "메모를 붙였어요.");
+  back(ret, kind === "notice" ? "공지를 올렸어요." : "메모를 붙였어요.");
 }
 
 async function ownMemo(form: FormData) {
@@ -53,7 +62,7 @@ async function ownMemo(form: FormData) {
 export async function deleteMemo(form: FormData) {
   const memo = await ownMemo(form);
   await getStore().deleteMemo(memo.id);
-  back(form.get("returnTo"), "메모를 뗐어요.");
+  back(form.get("returnTo"), memo.kind === "notice" ? "공지를 내렸어요." : "메모를 뗐어요.");
 }
 
 export async function togglePinMemo(form: FormData) {

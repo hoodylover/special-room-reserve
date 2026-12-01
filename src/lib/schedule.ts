@@ -1,4 +1,5 @@
 import "server-only";
+import { blockedOn, getCalendar } from "./calendar";
 import { releaseNoResponse } from "./checkin";
 import { getStore } from "./store";
 import { afterSchoolInstructor, isAfterSchool, isRoomLesson } from "./store/types";
@@ -33,6 +34,11 @@ async function createScheduled(date: string): Promise<void> {
   if (last && Date.now() - last < TTL_MS) return;
 
   const store = getStore();
+  // 학사일정에서 '예약 막기'인 날 (시험·행사·휴업일)은 시간표 수업을 예약으로 만들지 않는다
+  if (blockedOn(await getCalendar(), date)) {
+    done.set(date, Date.now());
+    return;
+  }
   const wd = weekdayOf(date);
   // 필요한 것을 한 번에 같이 불러온다 (데이터베이스 왕복 1번)
   const [allSchedules, existing, classes, teachers] = await Promise.all([

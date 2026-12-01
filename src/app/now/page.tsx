@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { LiveRefresh } from "@/components/LiveRefresh";
 import { SetupNotice } from "@/components/SetupNotice";
-import { getSchoolSettings, pickPeriod, type PeriodState } from "@/lib/school";
+import { afterSchoolSlots, getSchoolSettings, pickPeriod, type PeriodState } from "@/lib/school";
 import { load } from "@/lib/store/load";
 import { afterSchoolInstructor, isAfterSchool } from "@/lib/store/types";
 import { nowTimeInSeoul, overlaps, todayInSeoul, toMinutes, weekdayOf } from "@/lib/time";
@@ -54,6 +54,8 @@ export default async function NowPage({
   const afterToday = daySchedules.filter(isAfterSchool).sort((a, b) => a.startTime.localeCompare(b.startTime));
   // 지금 보는 교시 (방과후를 고르면 null)
   const schoolOver = isLive && elemNow.state === "after";
+  // 정규 수업이 끝난 뒤: 관리에서 정한 방과후 시간(1부·2부) 중 지금 / 다음
+  const afterSt = schoolOver ? pickPeriod(afterSchoolSlots(school, periods), now) : null;
   const period: Period | null = wantAfter
     ? null
     : (periods.find((p) => p.no === chosenNo) ??
@@ -110,11 +112,11 @@ export default async function NowPage({
       {/* 지금 몇 교시인지 크게 */}
       {isSchoolDay ? (
         <section className={`grid gap-2 ${both ? "grid-cols-2" : ""}`} aria-label="지금 교시">
-          <NowBanner label={both ? "초등" : null} st={elemNow} now={now} tone="elem" afterNow={schoolOver ? afterToday.filter((s) => s.startTime <= now && now < s.endTime) : []} />
+          <NowBanner label={both ? "초등" : null} st={elemNow} now={now} tone="elem" afterSt={afterSt} afterNow={schoolOver ? afterToday.filter((s) => s.startTime <= now && now < s.endTime) : []} />
           {both && <NowBanner label="중등" st={midNow} now={now} tone="mid" afterNow={[]} />}
         </section>
       ) : (
-        <p className="rounded-2xl bg-slate-800 px-4 py-3 text-sm font-medium text-white">
+        <p className="rounded-2xl bg-blue-900 px-4 py-3 text-sm font-medium text-white">
           오늘은 수업이 없는 날이에요. 아래에서 요일과 교시를 골라 볼 수 있어요.
         </p>
       )}
@@ -126,7 +128,7 @@ export default async function NowPage({
             <Link
               key={d}
               href={qs({ day: d, period: view === "now" ? (showingAfter ? "after" : period?.no) : undefined, view })}
-              className={`btn-sm min-w-11 ${d === chosenDay ? "bg-slate-900 text-white" : "ring-1 ring-slate-200"}`}
+              className={`btn-sm min-w-11 ${d === chosenDay ? "bg-blue-900 text-white" : "ring-1 ring-slate-200"}`}
             >
               {DAY_LABEL[d]}
               {d === todayWd && <span className="ml-1 size-1.5 rounded-full bg-emerald-400" aria-label="오늘" />}
@@ -148,13 +150,13 @@ export default async function NowPage({
                   key={p.no}
                   href={qs({ day: chosenDay, period: p.no })}
                   className={`flex min-w-16 shrink-0 flex-col items-center rounded-xl px-2.5 py-1.5 text-sm font-bold ring-1 ${
-                    on ? "bg-violet-700 text-white ring-violet-700" : "ring-slate-200 hover:bg-slate-50"
+                    on ? "bg-blue-700 text-white ring-blue-700" : "ring-slate-200 hover:bg-slate-50"
                   }`}
                 >
                   <span>
                     {p.no}교시{live && <span className="ml-1 text-[10px] text-emerald-300">●</span>}
                   </span>
-                  <span className={`text-[11px] font-medium tabular-nums ${on ? "text-violet-100" : "text-slate-400"}`}>{p.startTime}</span>
+                  <span className={`text-[11px] font-medium tabular-nums ${on ? "text-blue-100" : "text-slate-400"}`}>{p.startTime}</span>
                 </Link>
               );
             })}
@@ -198,7 +200,7 @@ export default async function NowPage({
               ) : (
                 period && (
                   <>
-                    {DAY_LABEL[chosenDay]}요일 <span className="text-violet-700">{period.label}</span>{" "}
+                    {DAY_LABEL[chosenDay]}요일 <span className="text-blue-700">{period.label}</span>{" "}
                     <span className="text-base font-semibold text-slate-500 tabular-nums">
                       {period.startTime}–{period.endTime}
                     </span>
@@ -208,8 +210,8 @@ export default async function NowPage({
             </h2>
             {!showingAfter && lessons.length > 0 && (
               <p className="flex gap-1.5 text-xs font-bold">
-                <span className="rounded-full bg-slate-900 px-2.5 py-1 text-white">전담 {lessons.length}반</span>
-                <span className="rounded-full bg-violet-100 px-2.5 py-1 text-violet-800">특별실 {inRoom}</span>
+                <span className="rounded-full bg-blue-900 px-2.5 py-1 text-white">전담 {lessons.length}반</span>
+                <span className="rounded-full bg-blue-100 px-2.5 py-1 text-blue-800">특별실 {inRoom}</span>
                 <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-emerald-800">교실 {lessons.length - inRoom}</span>
               </p>
             )}
@@ -265,14 +267,21 @@ function NowBanner({
   now,
   tone,
   afterNow,
+  afterSt = null,
 }: {
   label: string | null;
   st: PeriodState;
   now: string;
   tone: "elem" | "mid";
   afterNow: Schedule[];
+  afterSt?: PeriodState | null;
 }) {
-  const bg = tone === "elem" ? "bg-gradient-to-br from-violet-700 to-indigo-800" : "bg-gradient-to-br from-slate-700 to-slate-900";
+  const bg =
+    tone === "mid"
+      ? "bg-gradient-to-br from-slate-700 to-slate-900"
+      : afterSt?.period
+        ? "bg-gradient-to-br from-orange-600 to-amber-700"
+        : "bg-gradient-to-br from-blue-600 to-blue-800";
   const p = st.period;
   let big = "";
   let sub = "";
@@ -285,6 +294,15 @@ function NowBanner({
   } else if ((st.state === "break" || st.state === "before") && p) {
     big = st.state === "break" ? "쉬는 시간" : "수업 전";
     sub = `${st.left}분 뒤 ${p.label} 시작`;
+  } else if (afterSt?.period && afterSt.state === "in") {
+    const ap = afterSt.period;
+    big = ap.label;
+    sub = `${ap.startTime}–${ap.endTime} · ${afterSt.left}분 남음` + (afterNow.length ? ` · 방과후 ${afterNow.length}개` : "");
+    const len = toMinutes(ap.endTime) - toMinutes(ap.startTime);
+    pct = Math.round(((len - afterSt.left) / len) * 100);
+  } else if (afterSt?.period) {
+    big = "쉬는 시간";
+    sub = `${afterSt.left}분 뒤 ${afterSt.period.label} 시작`;
   } else {
     big = afterNow.length ? "방과후" : "수업 끝";
     sub = afterNow.length ? `지금 방과후 ${afterNow.length}개` : "오늘 정규 수업이 끝났어요";
@@ -305,7 +323,7 @@ function NowBanner({
       </div>
       <p className="mt-0.5 text-2xl font-black tracking-tight sm:text-3xl">{big}</p>
       <p className="text-xs font-semibold text-white/85 sm:text-sm">{sub}</p>
-      {st.state === "in" && (
+      {(st.state === "in" || afterSt?.state === "in") && (
         <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/20" aria-hidden>
           <div className="h-full rounded-full bg-emerald-300" style={{ width: `${pct}%` }} />
         </div>
@@ -327,7 +345,7 @@ function LessonCard({ s, ctx }: { s: Schedule; ctx: Ctx }) {
         <span className={`shrink-0 rounded-lg px-2 py-1 text-lg font-black leading-none sm:px-2.5 sm:text-xl ${gradeBadge(cls)}`}>{cls}</span>
         <span
           className={`min-w-0 truncate rounded-full px-2 py-1 text-xs font-bold sm:px-2.5 sm:text-sm ${
-            s.roomId ? "bg-violet-600 text-white" : "bg-emerald-100 text-emerald-800"
+            s.roomId ? "bg-blue-900 text-white" : "bg-blue-50 text-blue-900"
           }`}
           title={room}
         >
@@ -412,12 +430,12 @@ function DayGrid({
               const live = p.no === livePeriod;
               const mid = middle.find((m) => m.no === p.no);
               return (
-                <tr key={p.no} className={`border-t border-slate-100 ${live ? "bg-violet-50" : ""}`}>
-                  <th className={`sticky left-0 z-10 px-2 py-1.5 text-left align-top ${live ? "bg-violet-100" : "bg-white"}`}>
+                <tr key={p.no} className={`border-t border-slate-100 ${live ? "bg-blue-50" : ""}`}>
+                  <th className={`sticky left-0 z-10 px-2 py-1.5 text-left align-top ${live ? "bg-blue-100" : "bg-white"}`}>
                     <Link href={`/now?day=${day}&period=${p.no}`} className="block hover:underline">
                       <span className="flex items-center gap-1 font-extrabold">
                         {p.label}
-                        {live && <span className="rounded bg-violet-700 px-1 text-[10px] text-white">지금</span>}
+                        {live && <span className="rounded bg-blue-700 px-1 text-[10px] text-white">지금</span>}
                       </span>
                       <span className="block text-[11px] font-medium tabular-nums text-slate-500">
                         {p.startTime}–{p.endTime}

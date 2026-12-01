@@ -72,6 +72,9 @@ export function Dashboard({
     window.addEventListener("resize", fit);
     const ro = new ResizeObserver(fit);
     if (gridRef.current?.parentElement) ro.observe(gridRef.current.parentElement);
+    // 위에 알림 배너가 나중에 생기거나 사라져도 다시 맞춘다
+    const main = gridRef.current?.closest("main");
+    if (main) for (const c of main.children) if (!c.contains(gridRef.current)) ro.observe(c);
     return () => {
       window.removeEventListener("resize", fit);
       ro.disconnect();
@@ -140,26 +143,26 @@ export function Dashboard({
       </header>
 
       {edit && (
-        <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-sky-50 px-3 py-2 text-sm ring-1 ring-sky-200">
-          <span className="font-bold text-sky-900">꺼 둔 위젯</span>
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-blue-50 px-3 py-2 text-sm ring-1 ring-blue-200">
+          <span className="font-bold text-blue-900">꺼 둔 위젯</span>
           {off.length === 0 ? (
-            <span className="text-sky-700/70">없음</span>
+            <span className="text-blue-700/70">없음</span>
           ) : (
             off.map((w) => (
               <button
                 key={w.id}
                 type="button"
                 onClick={() => patch(w.id, { on: true })}
-                className="btn-sm bg-white text-sky-800 ring-1 ring-inset ring-sky-300 hover:bg-sky-100"
+                className="btn-sm bg-white text-blue-800 ring-1 ring-inset ring-blue-300 hover:bg-blue-100"
               >
                 + {WIDGET_NAMES[w.id]}
               </button>
             ))
           )}
-          <span className="ml-auto hidden text-xs text-sky-800/80 lg:inline">
+          <span className="ml-auto hidden text-xs text-blue-800/80 lg:inline">
             모서리 ◢를 끌거나 버튼으로 크기를 바꿔요. 이 기기에만 저장돼요.
           </span>
-          <button type="button" onClick={() => update(DEFAULT_LAYOUT)} className="btn-sm text-sky-800 hover:bg-sky-100">
+          <button type="button" onClick={() => update(DEFAULT_LAYOUT)} className="btn-sm text-blue-800 hover:bg-blue-100">
             처음 배치로
           </button>
         </div>
@@ -182,7 +185,7 @@ export function Dashboard({
               key={it.id}
               aria-label={WIDGET_NAMES[it.id]}
               className={`relative flex min-h-0 flex-col overflow-hidden rounded-2xl bg-white shadow-sm ring-1 md:[grid-column:var(--c)] md:[grid-row:var(--r)] ${
-                edit ? "ring-2 ring-sky-400" : (v.tone ?? "ring-slate-200")
+                edit ? "ring-2 ring-blue-400" : (v.tone ?? "ring-blue-100")
               }`}
               style={{ "--c": `${it.x + 1} / span ${it.w}`, "--r": `${it.y + 1} / span ${it.h}` } as React.CSSProperties}
             >
@@ -190,7 +193,7 @@ export function Dashboard({
                 <div className="flex shrink-0 items-center justify-between gap-2 px-3 pb-1.5 pt-2.5">
                   <h2 className="flex min-w-0 items-center gap-2 truncate text-base font-extrabold">{v.title}</h2>
                   {v.link && !edit && (
-                    <Link href={v.link.href} className="shrink-0 text-xs font-bold text-sky-700 hover:underline">
+                    <Link href={v.link.href} className="shrink-0 text-xs font-bold text-blue-700 hover:underline">
                       {v.link.label}
                     </Link>
                   )}
@@ -202,7 +205,7 @@ export function Dashboard({
 
               {edit && (
                 <>
-                  <div className="absolute inset-x-2 top-2 flex flex-wrap items-center gap-1 rounded-xl bg-white/95 p-1.5 shadow ring-1 ring-sky-200">
+                  <div className="absolute inset-x-2 top-2 flex flex-wrap items-center gap-1 rounded-xl bg-white/95 p-1.5 shadow ring-1 ring-blue-200">
                     <b className="mr-auto truncate px-1 text-sm text-slate-800">{WIDGET_NAMES[it.id]}</b>
                     <Ctl label="앞으로" onClick={() => move(it.id, -1)} disabled={i === 0}>
                       ◀
@@ -228,14 +231,14 @@ export function Dashboard({
                       끄기
                     </Ctl>
                   </div>
-                  <span className="pointer-events-none absolute bottom-2 left-3 rounded bg-sky-600 px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-white">
+                  <span className="pointer-events-none absolute bottom-2 left-3 rounded bg-blue-600 px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-white">
                     가로 {it.w}/12 · 세로 {it.h}줄
                   </span>
                   <button
                     type="button"
                     aria-label="끌어서 크기 바꾸기"
                     onPointerDown={(e) => startResize(e, it)}
-                    className="absolute bottom-0 right-0 flex size-9 cursor-nwse-resize touch-none items-end justify-end rounded-tl-xl bg-sky-600 p-1.5 text-sm leading-none text-white"
+                    className="absolute bottom-0 right-0 flex size-9 cursor-nwse-resize touch-none items-end justify-end rounded-tl-xl bg-blue-600 p-1.5 text-sm leading-none text-white"
                   >
                     ◢
                   </button>

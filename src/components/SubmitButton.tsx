@@ -19,7 +19,10 @@ export function SubmitButton({
   disabled,
   name,
   value,
+  formAction,
 }: {
+  /** 같은 폼을 다른 동작으로 보낼 때 (예: 예약 폼의 '대기 신청') */
+  formAction?: (form: FormData) => void | Promise<void>;
   name?: string;
   value?: string;
   children: React.ReactNode;
@@ -71,6 +74,7 @@ export function SubmitButton({
       type="submit"
       name={name}
       value={value}
+      formAction={formAction}
       disabled={pending || disabled}
       aria-busy={pending}
       data-pending={pending ? "true" : undefined}

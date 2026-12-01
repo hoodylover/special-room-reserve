@@ -17,14 +17,92 @@ body:has(.kiosk-root) {
 
 /* 홈 위젯 대시보드: 넓은 화면을 다 쓰고, 태블릿·컴퓨터에서는 아래 여백 없이 한 화면에 */
 body:has(.dash-root) .page-wrap {
-  max-width: 1680px;
+  max-width: 2400px;
 }
 @media (min-width: 768px) {
+  /* 화면 크기에 따라 글자·여백을 함께 키우고 줄인다 (세로가 짧은 화면에서는 조금 작게, 큰 모니터에서는 크게) */
+  html:has(.dash-root) {
+    font-size: clamp(14px, calc(5px + 0.55vh + 0.25vw), 22px);
+  }
   body:has(.dash-root) .page-wrap {
+    padding-top: 0.75rem;
     padding-bottom: 0;
   }
   body:has(.dash-root) nav {
     margin-bottom: 0.75rem;
+  }
+}
+
+/* 홈 위젯 안의 칸: 칸 크기에 맞춰 글자 크기가 바뀐다 (cqh·cqw = 칸 높이·너비의 1%) */
+.fit-tile {
+  container-type: size;
+}
+.fit-tile .t-name {
+  font-size: clamp(0.85rem, min(24cqh, 10cqw), 1.9rem);
+  line-height: 1.15;
+}
+.fit-tile .t-main {
+  font-size: clamp(0.72rem, min(15cqh, 7.2cqw), 1.3rem);
+  line-height: 1.25;
+}
+.fit-tile .t-sub {
+  font-size: clamp(0.68rem, min(12cqh, 6.2cqw), 1.05rem);
+  line-height: 1.25;
+}
+/* 칸이 낮으면 덜 중요한 줄은 숨긴다 */
+@container (max-height: 4.6rem) {
+  .fit-tile .t-sub {
+    display: none;
+  }
+}
+@container (max-height: 2.4rem) {
+  .fit-tile .t-main {
+    display: none;
+  }
+}
+/* 낮고 넓은 줄 모양 칸 (지금 전담 수업) */
+.fit-row {
+  container-type: size;
+}
+.fit-row .t-keep {
+  font-size: clamp(0.78rem, min(24cqh, 7cqw), 1.4rem);
+  line-height: 1.2;
+}
+.fit-row .t-sub {
+  font-size: clamp(0.68rem, min(17cqh, 5.5cqw), 1.05rem);
+  line-height: 1.2;
+}
+@container (max-height: 2.9rem) {
+  .fit-row .t-sub {
+    display: none;
+  }
+}
+
+/* 높이를 재는 묶음 (같이 쓰는 공간 한 칸, 예약 목록 전체) */
+/* 휴대폰에서는 위젯이 내용만큼 길어져야 하므로 높이를 재지 않는다 */
+@media (min-width: 768px) {
+  .fit-box {
+    container-type: size;
+  }
+}
+@container (max-height: 9.5rem) {
+  .fit-box .short-1line {
+    max-height: 1.5rem;
+  }
+}
+@container (max-height: 6.25rem) {
+  .fit-box .short-1line {
+    display: none;
+  }
+}
+@container (max-height: 8rem) {
+  .fit-box .hide-xshort {
+    display: none;
+  }
+}
+@container (max-height: 20rem) {
+  .fit-box .hide-short {
+    display: none;
   }
 }
 
@@ -48,10 +126,10 @@ body[data-nav-pending] #page {
 
 @layer components {
   .field {
-    @apply w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-base outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200 aria-[invalid=true]:border-rose-400 aria-[invalid=true]:ring-rose-100;
+    @apply w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-base outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200 aria-[invalid=true]:border-rose-400 aria-[invalid=true]:ring-rose-100;
   }
   .btn-primary {
-    @apply inline-flex items-center justify-center whitespace-nowrap rounded-xl bg-sky-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-sky-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700 disabled:opacity-60;
+    @apply inline-flex items-center justify-center whitespace-nowrap rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 disabled:opacity-60;
   }
   .btn-secondary {
     @apply inline-flex items-center justify-center whitespace-nowrap rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 ring-1 ring-inset ring-slate-300 hover:bg-slate-50;

@@ -21,6 +21,13 @@ export const CHECK_MODE_LABEL: Record<CheckMode, string> = {
 export interface CheckinSettings {
   waitMinutes: number; // 한 번 물은 뒤 다시 묻기까지 (기본 5분)
   rooms: Record<string, CheckMode>; // 특별실 번호 → 방식 (없으면 off)
+  /**
+   * 노쇼 자동 해제: 시작하고 이만큼(분) 지나도 '사용 시작(체크인)'이 없으면 미사용으로 풀어요. 0이면 끔.
+   * 휴대폰 방식 특별실은 위 '두 번 묻기' 규칙이 먼저 적용돼요.
+   */
+  noShowMinutes: number;
+  /** 기초 시간표로 잡힌 정규 수업도 노쇼 해제할지 (기본: 직접 한 예약만) */
+  noShowTimetable: boolean;
 }
 
 const KEY = "checkin";
@@ -34,17 +41,46 @@ export async function getCheckinSettings(): Promise<CheckinSettings> {
       return {
         waitMinutes: clampWait(Number(v.waitMinutes)),
         rooms: v.rooms && typeof v.rooms === "object" ? v.rooms : {},
+        noShowMinutes: clampNoShow(Number(v.noShowMinutes)),
+        noShowTimetable: v.noShowTimetable === true,
       };
     }
   } catch (err) {
     console.error(err);
   }
-  return { waitMinutes: DEFAULT_WAIT, rooms: {} };
+  return { waitMinutes: DEFAULT_WAIT, rooms: {}, noShowMinutes: 0, noShowTimetable: false };
 }
 
 export async function saveCheckinSettings(s: CheckinSettings) {
-  await getStore().setSetting(KEY, JSON.stringify({ waitMinutes: clampWait(s.waitMinutes), rooms: s.rooms }));
+  await getStore().setSetting(
+    KEY,
+    JSON.stringify({
+      waitMinutes: clampWait(s.waitMinutes),
+      rooms: s.rooms,
+      noShowMinutes: clampNoShow(s.noShowMinutes),
+      noShowTimetable: s.noShowTimetable,
+    }),
+  );
   lastRelease = 0;
+}
+
+export const NO_SHOW_CHOICES = [0, 10, 15, 20, 30];
+
+/** 0(끔) 또는 5~60분 */
+export function clampNoShow(n: number): number {
+  return Number.isFinite(n) && n >= 5 ? Math.min(Math.round(n), 60) : 0;
+}
+
+/** 노쇼 해제 대상인지 (휴대폰 방식 특별실은 따로 처리) */
+export function noShowApplies(s: CheckinSettings, r: Pick<Reservation, "roomId" | "source">): boolean {
+  if (s.noShowMinutes <= 0 || modeOf(s, r.roomId) === "phone") return false;
+  if (r.source === "walkin") return false; // 바로 사용은 이미 체크인한 것
+  return r.source !== "timetable" || s.noShowTimetable;
+}
+
+/** 노쇼로 풀리는 시각 (HH:MM) */
+export function noShowAt(r: Reservation, today: string, minutes: number): string {
+  return fromMinutes(Math.min(toMinutes(askStart(r, today)) + minutes, 24 * 60 - 1));
 }
 
 export function clampWait(n: number): number {
@@ -88,7 +124,9 @@ let lastRelease = 0;
 const RELEASE_EVERY_MS = 20_000;
 
 /**
- * 휴대폰 방식 특별실에서, 두 번 물었는데도 대답이 없는 오늘 예약을 미사용으로 바꾼다.
+ * 오늘 예약 중 체크인이 없는 것을 미사용으로 바꾼다.
+ * - 휴대폰 방식 특별실: 두 번 물었는데도 대답이 없으면 (no_response)
+ * - 노쇼 자동 해제를 켰으면: 시작하고 정한 시간이 지나도 '사용 시작'이 없으면 (no_show)
  * 따로 예약 작업(cron) 없이 누군가 화면을 열거나 새로 고칠 때마다 확인한다 (20초에 한 번).
  * 바꾼 예약 수를 돌려준다.
  */
@@ -101,7 +139,7 @@ export async function releaseNoResponse(force = false, nowDate: Date = new Date(
       .filter(([, m]) => m === "phone")
       .map(([id]) => Number(id)),
   );
-  if (phoneRooms.size === 0) return 0;
+  if (phoneRooms.size === 0 && settings.noShowMinutes <= 0) return 0;
 
   const store = getStore();
   const today = todayInSeoul(nowDate);
@@ -109,16 +147,22 @@ export async function releaseNoResponse(force = false, nowDate: Date = new Date(
   const list = await store.listReservations(today);
   let released = 0;
   for (const r of list) {
-    if (!phoneRooms.has(r.roomId) || r.status !== "reserved" || r.confirmedAt) continue;
+    if (r.status !== "reserved" || r.confirmedAt) continue;
     if (now >= r.endTime) continue; // 이미 끝난 시간은 그대로 둔다
-    const plan = checkPlan(r, today, settings.waitMinutes);
-    if (now < plan.releaseAt) continue;
-    const done = await store.updateReservationFields(
-      r.id,
-      { status: "unused", releasedReason: "no_response", checkinMisses: 2 },
-      ["reserved"],
-    );
-    if (done) released++;
+    if (phoneRooms.has(r.roomId)) {
+      const plan = checkPlan(r, today, settings.waitMinutes);
+      if (now < plan.releaseAt) continue;
+      const done = await store.updateReservationFields(
+        r.id,
+        { status: "unused", releasedReason: "no_response", checkinMisses: 2 },
+        ["reserved"],
+      );
+      if (done) released++;
+    } else if (noShowApplies(settings, r)) {
+      if (now < noShowAt(r, today, settings.noShowMinutes)) continue;
+      const done = await store.updateReservationFields(r.id, { status: "unused", releasedReason: "no_show" }, ["reserved"]);
+      if (done) released++;
+    }
   }
   return released;
 }

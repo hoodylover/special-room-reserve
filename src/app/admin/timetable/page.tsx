@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { Notice } from "@/components/Notice";
 import { SetupNotice } from "@/components/SetupNotice";
 import { currentActor } from "@/lib/auth";
+import { afterSchoolSlots, getSchoolSettings } from "@/lib/school";
 import { load } from "@/lib/store/load";
 import { overlaps } from "@/lib/time";
 import { afterSchoolInstructor, isAfterSchool } from "@/lib/store/types";
@@ -26,11 +27,18 @@ export default async function TimetablePage({
   const loaded = await load(async (store) => {
     const actor = await currentActor();
     if (!actor.isAdmin) return null;
-    return Promise.all([store.listRooms(), store.listClasses(), store.listTeachers(), store.listPeriods(), store.listSchedules()]);
+    return Promise.all([
+      store.listRooms(),
+      store.listClasses(),
+      store.listTeachers(),
+      store.listPeriods(),
+      store.listSchedules(),
+      getSchoolSettings(),
+    ]);
   });
   if (!loaded.ok) return <SetupNotice problem={loaded.problem} />;
   if (!loaded.data) redirect("/admin");
-  const [rooms, classes, teachers, periods, schedules] = loaded.data;
+  const [rooms, classes, teachers, periods, schedules, school] = loaded.data;
 
   const view: View = sp.class
     ? { kind: "class", id: Number(sp.class) }
@@ -58,12 +66,10 @@ export default async function TimetablePage({
   const teacherIds = new Set(schedules.map((s) => s.teacherId).filter(Boolean));
   const specialists = teachers.filter((t) => teacherIds.has(t.id));
   const hasClassroom = schedules.some((s) => s.roomId === null);
-  // 방과후 기본 시각: 마지막 교시 10분 뒤부터 80분
-  const lastEnd = periods.at(-1)?.endTime ?? "14:30";
-  const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
-  const hhmm = (n: number) => `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
-  const afterStart = hhmm(toMin(lastEnd) + 10);
-  const afterEnd = hhmm(Math.min(toMin(lastEnd) + 90, 23 * 60));
+  // 방과후 시간 (관리 → 방과후 시간에서 정한 1부·2부, 없으면 기본값)
+  const afterSlots = afterSchoolSlots(school, periods);
+  const afterStart = afterSlots[0].startTime;
+  const afterEnd = afterSlots[0].endTime;
 
   const who = (s: Schedule) => (s.classId ? name(classes, s.classId) : s.target);
   const where = (s: Schedule) => (s.roomId ? name(rooms, s.roomId) : s.place || "교실");
@@ -77,7 +83,7 @@ export default async function TimetablePage({
       .filter(Boolean)
       .join(" · ");
 
-  const chip = (active: boolean, color = "bg-sky-700") =>
+  const chip = (active: boolean, color = "bg-blue-700") =>
     `btn-sm ${active ? `${color} text-white` : "ring-1 ring-slate-200"}`;
 
   return (
@@ -85,7 +91,7 @@ export default async function TimetablePage({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-extrabold tracking-tight">기초 시간표</h1>
         <div className="flex gap-2">
-          <Link href="/admin/import" className="btn-sm bg-sky-700 text-white">
+          <Link href="/admin/import" className="btn-sm bg-blue-700 text-white">
             파일로 세팅
           </Link>
           <Link href="/admin" className="btn-sm text-slate-600 ring-1 ring-slate-200">
@@ -128,7 +134,7 @@ export default async function TimetablePage({
             <p className="pt-1 text-xs font-semibold text-slate-500">반별로 보기</p>
             <div className="flex flex-wrap gap-1.5">
               {classes.map((c) => (
-                <Link key={c.id} href={`/admin/timetable?class=${c.id}`} className={chip(view.kind === "class" && c.id === view.id, "bg-violet-700")}>
+                <Link key={c.id} href={`/admin/timetable?class=${c.id}`} className={chip(view.kind === "class" && c.id === view.id, "bg-blue-700")}>
                   {c.name}
                 </Link>
               ))}
@@ -167,18 +173,18 @@ export default async function TimetablePage({
                   );
                   const picked = preDay === d && prePeriod === p.no;
                   return (
-                    <td key={d} className={`p-1 align-top ${picked ? "bg-sky-50" : ""}`}>
+                    <td key={d} className={`p-1 align-top ${picked ? "bg-blue-50" : ""}`}>
                       {cell.map((s) => {
                         const notice = !s.classId;
                         return (
                           <div
                             key={s.id}
                             className={`mb-1 rounded-lg px-2 py-1.5 ring-1 ${
-                              notice ? "bg-slate-50 ring-slate-200" : s.roomId ? "bg-violet-50 ring-violet-200" : "bg-emerald-50 ring-emerald-200"
+                              notice ? "bg-slate-50 ring-slate-200" : s.roomId ? "bg-blue-50 ring-blue-200" : "bg-emerald-50 ring-emerald-200"
                             }`}
                           >
                             <Link href={`/admin/timetable/${s.id}?back=${encodeURIComponent(selfPath)}`} className="block hover:underline">
-                              <p className={`truncate font-bold ${notice ? "text-slate-600" : "text-violet-900"}`}>{title(s)}</p>
+                              <p className={`truncate font-bold ${notice ? "text-slate-600" : "text-blue-900"}`}>{title(s)}</p>
                               {sub(s) && <p className="truncate text-[11px] text-slate-600">{sub(s)}</p>}
                             </Link>
                             <form action={deleteSchedule}>
@@ -193,7 +199,7 @@ export default async function TimetablePage({
                       })}
                       <Link
                         href={`${selfPath}&day=${d}&period=${p.no}#add`}
-                        className={`flex items-center justify-center rounded-lg text-slate-300 hover:bg-sky-50 hover:text-sky-700 ${cell.length ? "h-5 text-sm" : "h-12 text-lg"}`}
+                        className={`flex items-center justify-center rounded-lg text-slate-300 hover:bg-blue-50 hover:text-blue-700 ${cell.length ? "h-5 text-sm" : "h-12 text-lg"}`}
                         aria-label={`${DAY_LABEL[d]} ${p.label}에 배정`}
                       >
                         +
@@ -206,7 +212,9 @@ export default async function TimetablePage({
             <tr className="border-t-2 border-orange-200 bg-orange-50/40">
               <td className="px-2 py-2 text-center">
                 <b className="text-orange-800">방과후</b>
-                <span className="block text-[11px] text-slate-400">정규 수업 뒤</span>
+                <span className="block text-[11px] tabular-nums text-slate-400">
+                  {afterSlots[0].startTime}–{afterSlots.at(-1)!.endTime}
+                </span>
               </td>
               {DAYS.map((d) => {
                 const cell = shown
@@ -295,7 +303,7 @@ export default async function TimetablePage({
           <legend className="text-sm font-semibold">요일 (여러 개 가능)</legend>
           <div className="flex flex-wrap gap-2">
             {DAYS.map((d) => (
-              <label key={d} className="flex items-center gap-1.5 rounded-lg px-3 py-2 ring-1 ring-slate-200 has-[:checked]:bg-sky-50 has-[:checked]:ring-sky-400">
+              <label key={d} className="flex items-center gap-1.5 rounded-lg px-3 py-2 ring-1 ring-slate-200 has-[:checked]:bg-blue-50 has-[:checked]:ring-blue-400">
                 <input type="checkbox" name="weekday" value={d} defaultChecked={preDay === d} />
                 {DAY_LABEL[d]}
               </label>
@@ -306,7 +314,7 @@ export default async function TimetablePage({
           <legend className="text-sm font-semibold">교시 (여러 개 가능)</legend>
           <div className="flex flex-wrap gap-2">
             {periods.map((p) => (
-              <label key={p.no} className="flex items-center gap-1.5 rounded-lg px-3 py-2 ring-1 ring-slate-200 has-[:checked]:bg-sky-50 has-[:checked]:ring-sky-400">
+              <label key={p.no} className="flex items-center gap-1.5 rounded-lg px-3 py-2 ring-1 ring-slate-200 has-[:checked]:bg-blue-50 has-[:checked]:ring-blue-400">
                 <input type="checkbox" name="period" value={p.no} defaultChecked={prePeriod === p.no} />
                 {p.label}
               </label>
@@ -349,17 +357,43 @@ export default async function TimetablePage({
               ))}
             </select>
           </label>
-          <div className="grid grid-cols-2 gap-2">
-            <label className="space-y-1 text-sm font-semibold">
-              시작
-              <input type="time" name="startTime" required defaultValue={afterStart} className="field" />
-            </label>
-            <label className="space-y-1 text-sm font-semibold">
-              끝
-              <input type="time" name="endTime" required defaultValue={afterEnd} className="field" />
+        </div>
+        <fieldset className="space-y-1.5">
+          <legend className="text-sm font-semibold">
+            시간{" "}
+            <Link href="/admin#after-times" className="text-xs font-semibold text-blue-700 underline">
+              방과후 시간 바꾸기
+            </Link>
+          </legend>
+          <div className="flex flex-wrap gap-2">
+            {afterSlots.map((p, i) => (
+              <label
+                key={p.no}
+                className="flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-2 text-sm ring-1 ring-slate-200 has-[:checked]:bg-orange-50 has-[:checked]:ring-orange-400"
+              >
+                <input type="radio" name="slot" value={p.no} defaultChecked={i === 0} />
+                <b>{p.label}</b>
+                <span className="tabular-nums text-slate-500">
+                  {p.startTime}–{p.endTime}
+                </span>
+              </label>
+            ))}
+            <label className="flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-2 text-sm ring-1 ring-slate-200 has-[:checked]:bg-orange-50 has-[:checked]:ring-orange-400">
+              <input type="radio" name="slot" value="" />
+              <b>직접 입력</b>
             </label>
           </div>
-        </div>
+          <div className="grid max-w-sm grid-cols-2 gap-2">
+            <label className="space-y-1 text-xs font-semibold text-slate-600">
+              시작 (직접 입력할 때)
+              <input type="time" name="startTime" defaultValue={afterStart} className="field" />
+            </label>
+            <label className="space-y-1 text-xs font-semibold text-slate-600">
+              끝 (직접 입력할 때)
+              <input type="time" name="endTime" defaultValue={afterEnd} className="field" />
+            </label>
+          </div>
+        </fieldset>
         <fieldset className="space-y-1">
           <legend className="text-sm font-semibold">요일 (여러 개 가능)</legend>
           <div className="flex flex-wrap gap-2">

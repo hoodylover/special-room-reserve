@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { ReservationForm } from "@/components/ReservationForm";
 import { SetupNotice } from "@/components/SetupNotice";
 import { currentActor } from "@/lib/auth";
+import { getCalendar } from "@/lib/calendar";
 import { load } from "@/lib/store/load";
 import { isValidDate, todayInSeoul } from "@/lib/time";
 
@@ -14,9 +15,9 @@ export default async function NewReservationPage({
 }) {
   const sp = await searchParams;
   const date = isValidDate(sp.date) ? sp.date : todayInSeoul();
-  const loaded = await load((store) => Promise.all([store.listRooms(), currentActor()]));
+  const loaded = await load((store) => Promise.all([store.listRooms(), currentActor(), getCalendar()]));
   if (!loaded.ok) return <SetupNotice problem={loaded.problem} />;
-  const [rooms, actor] = loaded.data;
+  const [rooms, actor, calendar] = loaded.data;
   if (!actor.teacher && !actor.isAdmin) {
     redirect(`/login?next=${encodeURIComponent(`/reservations/new?date=${date}${sp.room ? `&room=${sp.room}` : ""}`)}`);
   }
@@ -29,6 +30,9 @@ export default async function NewReservationPage({
       <ReservationForm
         rooms={rooms}
         cancelHref={`/?date=${date}`}
+        events={calendar.events}
+        termEnd={calendar.termEnd}
+        isAdmin={actor.isAdmin}
         defaults={{ roomId, useDate: date, startTime: "", endTime: "", purpose: "" }}
       />
     </main>

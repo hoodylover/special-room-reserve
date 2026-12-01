@@ -87,6 +87,7 @@ async function load(): Promise<Db> {
   // 예전 파일 형식 보정
   db.seq = Object.assign({ room: 0, reservation: 0, teacher: 0, class: 0, schedule: 0, memo: 0 }, db.seq);
   db.memos ??= [];
+  for (const m of db.memos) m.kind ??= "memo";
   db.teachers ??= [];
   db.classes ??= [];
   db.periods ??= DEFAULT_PERIODS;
@@ -425,6 +426,9 @@ export const fileStore: Store = {
     return mutate((db) => {
       db.memos = db.memos.filter((m) => m.id !== id);
     });
+  },
+  async memoKindsReady() {
+    return true;
   },
 
   async getSetting(key) {

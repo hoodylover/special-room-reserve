@@ -10,12 +10,22 @@ import {
   setAdminCode,
   signInAdmin,
 } from "@/lib/auth";
-import { CHECK_MODES, clampWait, saveCheckinSettings, type CheckMode } from "@/lib/checkin";
+import { randomUUID } from "crypto";
+import { LABEL_MAX, getCalendar, saveCalendar, type CalendarKind } from "@/lib/calendar";
+import { CHECK_MODES, clampNoShow, clampWait, saveCheckinSettings, type CheckMode } from "@/lib/checkin";
 import { forgetScheduled } from "@/lib/schedule";
-import { DEFAULT_MIDDLE_PERIODS, SCHOOL_MODE_LABEL, periodsFromForm, saveSchoolSettings, type SchoolMode } from "@/lib/school";
+import {
+  DEFAULT_MIDDLE_PERIODS,
+  SCHOOL_MODE_LABEL,
+  afterSchoolSlots,
+  getSchoolSettings,
+  periodsFromForm,
+  saveSchoolSettings,
+  type SchoolMode,
+} from "@/lib/school";
 import { getStore } from "@/lib/store";
-import { DEFAULT_PERIODS, afterSchoolTarget } from "@/lib/store/types";
-import { isValidTime, todayInSeoul } from "@/lib/time";
+import { DEFAULT_PERIODS, afterSchoolTarget, isAfterSchool } from "@/lib/store/types";
+import { isValidDate, isValidTime, todayInSeoul } from "@/lib/time";
 import { ConflictError, DuplicateError, NotFoundError } from "@/lib/types";
 
 function back(path: string, notice: string, tone?: "error"): never {
@@ -264,6 +274,54 @@ export async function saveShared(form: FormData) {
   back("/admin#shared", ids.length ? `같이 쓰는 공간 ${ids.length}곳을 저장했어요.` : "같이 쓰는 공간을 모두 뺐어요.");
 }
 
+/**
+ * 방과후 시간 저장 (1부~4부). 다 비우면 기본값(마지막 교시 뒤 ~ 16:00)으로.
+ * move가 켜져 있으면, 예전 시간과 똑같이 넣어 둔 방과후 수업도 새 시간으로 옮긴다.
+ */
+export async function saveAfterTimes(form: FormData) {
+  await requireAdmin();
+  const path = "/admin#after-times";
+  const { periods: slots, bad } = periodsFromForm(form, "a", 4);
+  if (bad.length) fail(path, `방과후 ${bad[0]}부 시작·끝 시각을 확인해 주세요.`);
+  for (let i = 1; i < slots.length; i++) {
+    if (slots[i].startTime < slots[i - 1].endTime) fail(path, `방과후 ${slots[i].no}부가 앞 시간과 겹쳐요. 시각을 확인해 주세요.`);
+  }
+  const store = getStore();
+  const [cur, periods, schedules] = await Promise.all([getSchoolSettings(), store.listPeriods(), store.listSchedules()]);
+  const before = afterSchoolSlots(cur, periods);
+  const nextSettings = { ...cur, after: slots.length ? slots : null };
+  const after = afterSchoolSlots(nextSettings, periods);
+
+  let moved = 0;
+  const stuck: string[] = [];
+  if (form.get("move")) {
+    const today = todayInSeoul();
+    for (let i = 0; i < Math.min(before.length, after.length); i++) {
+      const o = before[i];
+      const n = after[i];
+      if (o.startTime === n.startTime && o.endTime === n.endTime) continue;
+      for (const { id, ...s } of schedules.filter((x) => isAfterSchool(x) && x.startTime === o.startTime && x.endTime === o.endTime)) {
+        try {
+          await store.updateSchedule(id, { ...s, startTime: n.startTime, endTime: n.endTime });
+          await store.deleteFutureScheduled(id, today);
+          moved++;
+        } catch (err) {
+          if (err instanceof ConflictError) stuck.push(`${"월화수목금"[s.weekday - 1]} ${s.note || "방과후"}`);
+          else fail(path, errText(err));
+        }
+      }
+    }
+  }
+  await saveSchoolSettings({ after: nextSettings.after });
+  forgetScheduled();
+  back(
+    path,
+    (slots.length ? `방과후 시간을 ${slots.length}칸으로 저장했어요.` : "방과후 시간을 기본값으로 돌렸어요.") +
+      (moved ? ` 넣어 둔 방과후 수업 ${moved}칸도 새 시간으로 옮겼어요.` : "") +
+      (stuck.length ? ` 다른 수업과 겹쳐서 못 옮긴 칸: ${stuck.join(", ")}` : ""),
+  );
+}
+
 // ───────────── 시간표 ─────────────
 
 /** 시간표 폼에서 공통 칸 읽기. 특별실 칸이 비면 교실(특별실 아님) */
@@ -326,13 +384,23 @@ export async function addAfterSchool(form: FormData) {
   const instructor = String(form.get("instructor") ?? "").trim().slice(0, 20);
   const roomRaw = String(form.get("roomId") ?? "");
   const roomId = roomRaw ? Number(roomRaw) : null;
-  const startTime = String(form.get("startTime") ?? "");
-  const endTime = String(form.get("endTime") ?? "");
+  let startTime = String(form.get("startTime") ?? "");
+  let endTime = String(form.get("endTime") ?? "");
   const weekdays = form.getAll("weekday").map(Number).filter((n) => n >= 1 && n <= 5);
+  // 방과후 시간(1부·2부)을 고르면 그 시각, '직접 입력'이면 적은 시각
+  const slotNo = Number(form.get("slot"));
+  const store = getStore();
+  if (slotNo) {
+    const [school, periods] = await Promise.all([getSchoolSettings(), store.listPeriods()]);
+    const slot = afterSchoolSlots(school, periods).find((x) => x.no === slotNo);
+    if (slot) {
+      startTime = slot.startTime;
+      endTime = slot.endTime;
+    }
+  }
   if (!note) fail(path, "프로그램 이름을 적어 주세요.");
   if (weekdays.length === 0) fail(path, "요일을 하나 이상 골라 주세요.");
   if (!isValidTime(startTime) || !isValidTime(endTime) || startTime >= endTime) fail(path, "시작·끝 시각을 확인해 주세요.");
-  const store = getStore();
   let added = 0;
   const clashes: string[] = [];
   for (const wd of weekdays) {
@@ -368,13 +436,22 @@ export async function updateSchedule(form: FormData) {
   const weekday = Number(form.get("weekday"));
   let startTime = String(form.get("startTime") ?? "");
   let endTime = String(form.get("endTime") ?? "");
-  const periodNo = Number(form.get("period"));
+  const periodRaw = String(form.get("period") ?? "");
+  const periodNo = Number(periodRaw);
   const store = getStore();
   if (periodNo) {
     const p = (await store.listPeriods()).find((x) => x.no === periodNo);
     if (p) {
       startTime = p.startTime;
       endTime = p.endTime;
+    }
+  } else if (/^a\d$/.test(periodRaw)) {
+    // 방과후 시간 (a1 = 방과후 1부)
+    const [school, periods] = await Promise.all([getSchoolSettings(), store.listPeriods()]);
+    const slot = afterSchoolSlots(school, periods).find((x) => x.no === Number(periodRaw.slice(1)));
+    if (slot) {
+      startTime = slot.startTime;
+      endTime = slot.endTime;
     }
   }
   if (!f.classId && !f.target) fail(self, "반을 고르거나 대상(예: 3·4학년)을 적어 주세요.");
@@ -410,9 +487,81 @@ export async function saveCheckin(form: FormData) {
     if (m && (CHECK_MODES as string[]).includes(String(v))) rooms[m[1]] = String(v) as CheckMode;
   }
   try {
-    await saveCheckinSettings({ waitMinutes: clampWait(Number(form.get("waitMinutes"))), rooms });
+    await saveCheckinSettings({
+      waitMinutes: clampWait(Number(form.get("waitMinutes"))),
+      rooms,
+      noShowMinutes: clampNoShow(Number(form.get("noShowMinutes"))),
+      noShowTimetable: form.get("noShowTimetable") === "on",
+    });
   } catch (err) {
     fail("/admin#checkin", errText(err));
   }
   back("/admin#checkin", "사용 확인 방식을 저장했어요.");
+}
+
+// ───────────── 학사일정 (시험·행사 날 예약 막기·안내) ─────────────
+
+export async function addCalendarEvent(form: FormData) {
+  await requireAdmin();
+  const from = String(form.get("from") ?? "");
+  const toRaw = String(form.get("to") ?? "");
+  const to = isValidDate(toRaw) ? toRaw : from;
+  const label = String(form.get("label") ?? "").trim().slice(0, LABEL_MAX);
+  const kind: CalendarKind = form.get("kind") === "block" ? "block" : "warn";
+  if (!isValidDate(from)) fail("/admin#calendar", "날짜를 골라 주세요.");
+  if (!label) fail("/admin#calendar", "일정 이름을 적어 주세요. (예: 2학기 기말고사)");
+  if (to < from) fail("/admin#calendar", "끝나는 날이 시작하는 날보다 빨라요.");
+  let removed = 0;
+  let kept = 0;
+  try {
+    const cal = await getCalendar();
+    cal.events.push({ id: randomUUID(), from, to, label, kind });
+    await saveCalendar(cal);
+    if (kind === "block") {
+      // 이미 만들어 둔 시간표 예약은 정리하고, 직접 한 예약은 그대로 두고 알려 준다
+      const store = getStore();
+      const start = from < todayInSeoul() ? todayInSeoul() : from;
+      if (start <= to) {
+        for (const r of await store.listReservationsBetween(start, to)) {
+          if (r.status !== "reserved") continue;
+          if (r.source === "timetable") {
+            await store.deleteReservation(r.id);
+            removed++;
+          } else kept++;
+        }
+      }
+      forgetScheduled();
+    }
+  } catch (err) {
+    fail("/admin#calendar", errText(err));
+  }
+  let msg = `학사일정 '${label}'을 넣었어요.`;
+  if (removed) msg += ` 그날 시간표 예약 ${removed}건은 쉬는 것으로 정리했어요.`;
+  if (kept) msg += ` 직접 한 예약 ${kept}건은 그대로 있어요. 필요하면 예약한 선생님께 알려 주세요.`;
+  back("/admin#calendar", msg);
+}
+
+export async function deleteCalendarEvent(form: FormData) {
+  await requireAdmin();
+  const id = String(form.get("id") ?? "");
+  try {
+    const cal = await getCalendar();
+    await saveCalendar({ ...cal, events: cal.events.filter((e) => e.id !== id) });
+    forgetScheduled(); // 막았던 날의 시간표 예약이 다시 생기게
+  } catch (err) {
+    fail("/admin#calendar", errText(err));
+  }
+  back("/admin#calendar", "학사일정을 지웠어요.");
+}
+
+export async function saveTermEnd(form: FormData) {
+  await requireAdmin();
+  const raw = String(form.get("termEnd") ?? "");
+  try {
+    const cal = await getCalendar();
+    await saveCalendar({ ...cal, termEnd: isValidDate(raw) ? raw : null });
+  } catch (err) {
+    fail("/admin#calendar", errText(err));
+  }
+  back("/admin#calendar", isValidDate(raw) ? "학기 끝나는 날을 저장했어요. 예약할 때 '학기 끝까지 매주'를 고를 수 있어요." : "학기 끝나는 날을 비웠어요.");
 }

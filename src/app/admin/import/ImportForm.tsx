@@ -78,10 +78,10 @@ export function ImportForm({ hasSchedules }: { hasSchedules: boolean }) {
         <h2 className="text-lg font-bold">이렇게 넣을게요</h2>
         <p className="text-sm text-slate-600">{p.fileName}</p>
         <ul className="grid grid-cols-2 gap-2 text-center text-sm sm:grid-cols-4">
-          <li className="rounded-xl bg-sky-50 p-2 ring-1 ring-sky-200">
+          <li className="rounded-xl bg-blue-50 p-2 ring-1 ring-blue-200">
             <b className="block text-xl">{p.lessons}</b>특별실 수업
           </li>
-          <li className="rounded-xl bg-violet-50 p-2 ring-1 ring-violet-200">
+          <li className="rounded-xl bg-blue-50 p-2 ring-1 ring-blue-200">
             <b className="block text-xl">{p.classroom}</b>교실 수업
           </li>
           <li className="rounded-xl bg-slate-50 p-2 ring-1 ring-slate-200">

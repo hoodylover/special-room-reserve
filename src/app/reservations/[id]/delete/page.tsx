@@ -7,6 +7,7 @@ import { SetupNotice } from "@/components/SetupNotice";
 import { load } from "@/lib/store/load";
 import { canManage, currentActor } from "@/lib/auth";
 import { Notice } from "@/components/Notice";
+import { sameSeries } from "@/lib/series";
 import { formatDateKo } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
@@ -26,6 +27,7 @@ export default async function DeleteReservationPage({ params }: { params: Promis
     );
   }
   const room = rooms.find((x) => x.id === r.roomId);
+  const series = await sameSeries(r).catch(() => []);
 
   return (
     <main className="space-y-4">
@@ -48,9 +50,24 @@ export default async function DeleteReservationPage({ params }: { params: Promis
             <StatusBadge status={r.status} />
           </dd>
         </dl>
-        <form action={deleteReservation} className="flex gap-2">
+        <form action={deleteReservation} className="flex flex-wrap gap-2">
           <input type="hidden" name="id" value={r.id} />
           <input type="hidden" name="date" value={r.useDate} />
+          {series.length > 0 && (
+            <label className="flex basis-full items-start gap-2 rounded-xl bg-blue-50 px-3 py-2.5 text-sm ring-1 ring-blue-200">
+              <input type="checkbox" name="series" value="1" className="mt-1" />
+              <span>
+                <b>같은 반복 예약 {series.length}개도 함께 삭제</b>
+                <span className="block text-xs text-slate-600">
+                  {series
+                    .slice(0, 6)
+                    .map((x) => `${Number(x.useDate.slice(5, 7))}/${Number(x.useDate.slice(8, 10))}`)
+                    .join(", ")}
+                  {series.length > 6 && ` 외 ${series.length - 6}개`} · 이 날 뒤의 같은 요일·시간 예약
+                </span>
+              </span>
+            </label>
+          )}
           <Link href={`/?date=${r.useDate}`} className="btn-secondary flex-1">
             취소
           </Link>

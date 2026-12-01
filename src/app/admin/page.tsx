@@ -1,17 +1,24 @@
 import Link from "next/link";
 import { SetupNotice } from "@/components/SetupNotice";
 import { adminConfigured, currentActor } from "@/lib/auth";
-import { CHECK_MODE_LABEL, CHECK_MODES, getCheckinSettings, modeOf } from "@/lib/checkin";
-import { SCHOOL_MODE_LABEL, getSchoolSettings, sharedRooms } from "@/lib/school";
+import { CALENDAR_KIND_LABEL, getCalendar, rangeLabel } from "@/lib/calendar";
+import { CHECK_MODE_LABEL, CHECK_MODES, NO_SHOW_CHOICES, getCheckinSettings, modeOf } from "@/lib/checkin";
+import { todayInSeoul } from "@/lib/time";
+import { SCHOOL_MODE_LABEL, afterSchoolSlots, afterSlotLabel, getSchoolSettings, sharedRooms } from "@/lib/school";
+import { isAfterSchool } from "@/lib/store/types";
 import { load } from "@/lib/store/load";
 import {
+  addCalendarEvent,
   addClasses,
+  deleteCalendarEvent,
+  saveTermEnd,
   addRooms,
   deleteClass,
   deleteRoom,
   deleteTeacher,
   renameTeacher,
   renameRoom,
+  saveAfterTimes,
   saveCheckin,
   saveShared,
   savePeriods,
@@ -34,7 +41,7 @@ function Card({ id, title, step, children }: { id: string; title: string; step?:
   return (
     <section id={id} className="scroll-mt-4 space-y-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
       <h2 className="text-lg font-bold">
-        {step && <span className="mr-2 text-sky-700">{step}.</span>}
+        {step && <span className="mr-2 text-blue-700">{step}.</span>}
         {title}
       </h2>
       {children}
@@ -46,7 +53,7 @@ export default async function AdminPage() {
   const loaded = await load(async (store) => {
     const [configured, actor] = await Promise.all([adminConfigured(), currentActor()]);
     if (!configured || !actor.isAdmin) return { configured, isAdmin: false as const };
-    const [rooms, teachers, classes, periods, schedules, checkin, school] = await Promise.all([
+    const [rooms, teachers, classes, periods, schedules, checkin, school, calendar] = await Promise.all([
       store.listRooms(),
       store.listTeachers(),
       store.listClasses(),
@@ -54,8 +61,9 @@ export default async function AdminPage() {
       store.listSchedules(),
       getCheckinSettings(),
       getSchoolSettings(),
+      getCalendar(),
     ]);
-    return { configured, isAdmin: true as const, rooms, teachers, classes, periods, schedules, checkin, school };
+    return { configured, isAdmin: true as const, rooms, teachers, classes, periods, schedules, checkin, school, calendar };
   });
   if (!loaded.ok) return <SetupNotice problem={loaded.problem} />;
   const d = loaded.data;
@@ -80,7 +88,10 @@ export default async function AdminPage() {
     );
   }
 
-  const { rooms, teachers, classes, periods, schedules, checkin, school } = d;
+  const { rooms, teachers, classes, periods, schedules, checkin, school, calendar } = d;
+  const today = todayInSeoul();
+  const futureEvents = calendar.events.filter((e) => e.to >= today);
+  const pastEvents = calendar.events.length - futureEvents.length;
   const sharedIds = new Set(sharedRooms(school, rooms).map((r) => r.id));
   const steps = [
     { ok: rooms.length > 0, text: `특별실 ${rooms.length}개`, href: "#rooms" },
@@ -90,13 +101,17 @@ export default async function AdminPage() {
     { ok: schedules.length > 0, text: `시간표 ${schedules.length}칸`, href: "/admin/timetable" },
   ];
   const periodRows = Array.from({ length: 10 }, (_, i) => periods.find((p) => p.no === i + 1) ?? null);
+  // 방과후 시간: 정한 적 없으면 기본값을 첫 줄에 보여 준다
+  const afterSlots = afterSchoolSlots(school, periods);
+  const afterRows = Array.from({ length: 4 }, (_, i) => afterSlots[i] ?? null);
+  const afterLessons = schedules.filter(isAfterSchool);
 
   return (
     <main className="space-y-4">
       <h1 className="text-2xl font-extrabold tracking-tight">관리</h1>
 
       {schedules.length === 0 && (
-        <Link href="/admin/import" className="block rounded-2xl bg-sky-700 p-4 text-white shadow-sm hover:bg-sky-800">
+        <Link href="/admin/import" className="block rounded-2xl bg-blue-700 p-4 text-white shadow-sm hover:bg-blue-800">
           <b className="block text-lg">엑셀 파일 하나로 한 번에 세팅하기 →</b>
           <span className="text-sm">특별실, 반, 전담 교사, 기초 시간표를 양식 파일로 올려요.</span>
         </Link>
@@ -128,7 +143,7 @@ export default async function AdminPage() {
               </form>
               <div className={ROW_ACTIONS}>
                 {/* 새로 불러오기(전체 페이지)로 열어서 꾸밈 파일이 늘 새로 붙게 */}
-                <a href={`/rooms/${r.id}?kiosk=1`} className="btn-sm text-sky-700 hover:bg-sky-50">
+                <a href={`/rooms/${r.id}?kiosk=1`} className="btn-sm text-blue-700 hover:bg-blue-50">
                   태블릿 화면
                 </a>
                 <form action={deleteRoom}>
@@ -212,7 +227,7 @@ export default async function AdminPage() {
                 <SubmitButton className={SAVE}>저장</SubmitButton>
               </form>
               <div className={ROW_ACTIONS}>
-                <Link href={`/admin/timetable?class=${c.id}`} className="btn-sm text-sky-700 hover:bg-sky-50">
+                <Link href={`/admin/timetable?class=${c.id}`} className="btn-sm text-blue-700 hover:bg-blue-50">
                   시간표
                 </Link>
                 <form action={deleteClass}>
@@ -241,7 +256,7 @@ export default async function AdminPage() {
             {(["elem", "both"] as const).map((m) => (
               <label
                 key={m}
-                className="cursor-pointer rounded-lg px-3 py-2 text-center text-sm font-bold text-slate-600 has-[:checked]:bg-white has-[:checked]:text-sky-800 has-[:checked]:shadow-sm"
+                className="cursor-pointer rounded-lg px-3 py-2 text-center text-sm font-bold text-slate-600 has-[:checked]:bg-white has-[:checked]:text-blue-800 has-[:checked]:shadow-sm"
               >
                 <input type="radio" name="mode" value={m} defaultChecked={school.mode === m} className="sr-only" />
                 {SCHOOL_MODE_LABEL[m]}
@@ -254,7 +269,7 @@ export default async function AdminPage() {
           <div className="overflow-x-auto">
             <div className="grid min-w-[22rem] grid-cols-[3.5rem_1fr_1fr_1fr_1fr] items-center gap-x-1.5 gap-y-1.5 text-sm">
               <span />
-              <span className="col-span-2 rounded-md bg-sky-50 py-1 text-center text-xs font-bold text-sky-800">초등</span>
+              <span className="col-span-2 rounded-md bg-blue-50 py-1 text-center text-xs font-bold text-blue-800">초등</span>
               <span className="col-span-2 rounded-md bg-indigo-50 py-1 text-center text-xs font-bold text-indigo-800">중등</span>
               {periodRows.map((p, i) => {
                 const m = school.middle.find((x) => x.no === i + 1);
@@ -282,6 +297,41 @@ export default async function AdminPage() {
               중등 45분 기본값
             </SubmitButton>
           </div>
+        </form>
+      </Card>
+
+      <Card id="after-times" title="방과후 시간">
+        <p className="text-sm text-slate-600">
+          정규 수업이 끝난 뒤 방과후 시간을 적어 두면 홈과 &lsquo;지금 전담 수업&rsquo;에서 그 시간에 <b>방과후</b>로 보여요. 방과후 수업을 넣을 때도 이 시간을 바로 고를 수 있어요.
+          {!school.after && <span className="text-amber-700"> 아직 정하지 않아서 기본값(마지막 교시 뒤 ~ 16:00)이 들어가 있어요.</span>}
+        </p>
+        <form action={saveAfterTimes} className="space-y-3">
+          <div className="grid max-w-md grid-cols-[4.5rem_1fr_1fr_auto] items-center gap-x-1.5 gap-y-1.5 text-sm">
+            <span />
+            <span className="text-center text-xs font-bold text-slate-500">시작</span>
+            <span className="text-center text-xs font-bold text-slate-500">끝</span>
+            <span />
+            {afterRows.map((p, i) => {
+              const n = p ? afterLessons.filter((s) => s.startTime === p.startTime && s.endTime === p.endTime).length : 0;
+              return (
+                <div key={i} className="contents">
+                  <span className="font-semibold text-orange-800">{afterSlotLabel(i + 1, 2)}</span>
+                  <input type="time" name={`astart${i + 1}`} defaultValue={p?.startTime ?? ""} className="field px-1.5 py-1.5" aria-label={`방과후 ${i + 1}부 시작`} />
+                  <input type="time" name={`aend${i + 1}`} defaultValue={p?.endTime ?? ""} className="field px-1.5 py-1.5" aria-label={`방과후 ${i + 1}부 끝`} />
+                  <span className="w-14 text-xs text-slate-500">{n > 0 && `수업 ${n}칸`}</span>
+                </div>
+              );
+            })}
+          </div>
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" name="move" defaultChecked className="mt-1" />
+            <span>
+              이미 넣은 방과후 수업도 바뀐 시간으로 같이 옮기기
+              <span className="block text-xs text-slate-500">예전 시간과 똑같이 넣은 수업만 옮겨요. 따로 시각을 적어 넣은 수업은 그대로예요.</span>
+            </span>
+          </label>
+          <p className="text-xs text-slate-500">한 칸만 쓰면 &lsquo;방과후&rsquo;, 여러 칸이면 &lsquo;방과후 1부·2부&rsquo;로 보여요. 안 쓰는 칸은 비워 두세요. 다 비우고 저장하면 기본값으로 돌아가요.</p>
+          <SubmitButton className="btn-primary">방과후 시간 저장</SubmitButton>
         </form>
       </Card>
 
@@ -315,7 +365,7 @@ export default async function AdminPage() {
         </p>
         <ul className="space-y-1 text-xs text-slate-500">
           <li>
-            <b className="text-slate-700">특별실 컴퓨터</b>: 컴퓨터가 있는 특별실. <Link href="/pc" className="text-sky-700 underline">특별실 PC 연결</Link>에서 그 컴퓨터에 프로그램을 깔아요. 컴퓨터를 켜면 사용 중, 끄면 사용 완료.
+            <b className="text-slate-700">특별실 컴퓨터</b>: 컴퓨터가 있는 특별실. <Link href="/pc" className="text-blue-700 underline">특별실 PC 연결</Link>에서 그 컴퓨터에 프로그램을 깔아요. 컴퓨터를 켜면 사용 중, 끄면 사용 완료.
           </li>
           <li>
             <b className="text-slate-700">휴대폰</b>: 컴퓨터가 없는 특별실. 예약한 선생님 휴대폰(웹앱)에 알림이 가고, 문 앞 QR을 찍어서도 대답할 수 있어요. 대답이 없으면 서버가 미사용으로 바꿔요.
@@ -333,7 +383,7 @@ export default async function AdminPage() {
                   {CHECK_MODES.map((m) => (
                     <label
                       key={m}
-                      className="cursor-pointer rounded-lg px-2.5 py-1.5 text-sm font-semibold text-slate-600 ring-1 ring-slate-200 has-[:checked]:bg-sky-700 has-[:checked]:text-white has-[:checked]:ring-sky-700"
+                      className="cursor-pointer rounded-lg px-2.5 py-1.5 text-sm font-semibold text-slate-600 ring-1 ring-slate-200 has-[:checked]:bg-blue-700 has-[:checked]:text-white has-[:checked]:ring-blue-700"
                     >
                       <input type="radio" name={`mode:${r.id}`} value={m} defaultChecked={modeOf(checkin, r.id) === m} className="sr-only" />
                       {CHECK_MODE_LABEL[m]}
@@ -355,12 +405,106 @@ export default async function AdminPage() {
             />
             분 (두 번째도 대답이 없으면 그만큼 뒤에 미사용)
           </label>
+          <fieldset className="space-y-2 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200">
+            <legend className="px-1 text-sm font-bold">노쇼 자동 해제</legend>
+            <p className="text-xs text-slate-600">
+              예약해 놓고 시작 뒤 정한 시간 안에 <b>사용 시작(체크인)</b>이 없으면 자동으로 미사용으로 풀어서 다른 선생님이 쓸 수 있게 해요.
+              체크인은 홈 알림의 &lsquo;네, 쓰는 중&rsquo;, 예약 목록의 &lsquo;사용 시작&rsquo;, 문 앞 QR, 특별실 컴퓨터 켜기 중 아무거나로 돼요.
+              휴대폰 방식 특별실은 위의 &lsquo;두 번 묻기&rsquo;가 먼저 적용돼요.
+            </p>
+            <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="노쇼 자동 해제 시간">
+              {NO_SHOW_CHOICES.map((m) => (
+                <label
+                  key={m}
+                  className="cursor-pointer rounded-lg bg-white px-2.5 py-1.5 text-sm font-semibold text-slate-600 ring-1 ring-slate-200 has-[:checked]:bg-blue-700 has-[:checked]:text-white has-[:checked]:ring-blue-700"
+                >
+                  <input type="radio" name="noShowMinutes" value={m} defaultChecked={checkin.noShowMinutes === m} className="sr-only" />
+                  {m === 0 ? "끄기" : `${m}분 뒤 해제`}
+                </label>
+              ))}
+            </div>
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" name="noShowTimetable" defaultChecked={checkin.noShowTimetable} className="mt-1" />
+              <span>
+                기초 시간표 수업도 포함
+                <span className="block text-xs text-slate-500">끄면 선생님이 직접 한 예약만 풀어요. 정규 수업은 그대로 둬요.</span>
+              </span>
+            </label>
+          </fieldset>
           <div className="flex flex-wrap gap-2">
             <SubmitButton className="btn-primary">확인 방식 저장</SubmitButton>
             <a href="/admin/qr" className="btn-secondary">
               문 앞 QR 인쇄
             </a>
           </div>
+        </form>
+      </Card>
+
+      <Card id="calendar" title="학사일정 (시험·행사 날)">
+        <p className="text-sm text-slate-600">
+          시험·행사·재량휴업일을 넣어 두면 그날은 <b>새 예약을 막거나</b>(시간표 수업도 쉬어요), 예약할 때 <b>안내만</b> 띄울 수 있어요. 홈 제목 밑에도 보여요.
+        </p>
+        {futureEvents.length > 0 ? (
+          <ul className="divide-y divide-slate-100">
+            {futureEvents.map((e) => (
+              <li key={e.id} className={ROW}>
+                <span className="w-28 shrink-0 font-semibold tabular-nums">{rangeLabel(e)}</span>
+                <span className="min-w-0 flex-1 truncate">{e.label}</span>
+                <span
+                  className={`rounded-md px-2 py-0.5 text-xs font-bold ${
+                    e.kind === "block" ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-900"
+                  }`}
+                >
+                  {CALENDAR_KIND_LABEL[e.kind]}
+                </span>
+                <form action={deleteCalendarEvent}>
+                  <input type="hidden" name="id" value={e.id} />
+                  <SubmitButton className={DEL} pendingText="삭제 중" doneText={null}>
+                    삭제
+                  </SubmitButton>
+                </form>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-500">앞으로 있는 학사일정이 없어요.</p>
+        )}
+        {pastEvents > 0 && <p className="text-xs text-slate-400">지난 일정 {pastEvents}개는 숨겼어요.</p>}
+        <form action={addCalendarEvent} className="grid gap-2 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200 sm:grid-cols-[1fr_1fr_2fr]">
+          <label className="text-xs font-bold text-slate-500">
+            시작하는 날
+            <input type="date" name="from" required min={today} className="field mt-1" />
+          </label>
+          <label className="text-xs font-bold text-slate-500">
+            끝나는 날 <span className="font-medium">(하루면 비워 두기)</span>
+            <input type="date" name="to" min={today} className="field mt-1" />
+          </label>
+          <label className="text-xs font-bold text-slate-500">
+            일정 이름
+            <input name="label" required maxLength={30} placeholder="예: 2학기 기말고사, 학예회" className="field mt-1" />
+          </label>
+          <div className="flex flex-wrap items-center gap-2 sm:col-span-3">
+            <span className="flex gap-1" role="radiogroup" aria-label="그날 예약">
+              {(["block", "warn"] as const).map((k) => (
+                <label
+                  key={k}
+                  className="cursor-pointer rounded-lg bg-white px-2.5 py-1.5 text-sm font-semibold text-slate-600 ring-1 ring-slate-200 has-[:checked]:bg-blue-700 has-[:checked]:text-white has-[:checked]:ring-blue-700"
+                >
+                  <input type="radio" name="kind" value={k} defaultChecked={k === "block"} className="sr-only" />
+                  {k === "block" ? "그날 예약 막기" : "안내만 띄우기"}
+                </label>
+              ))}
+            </span>
+            <SubmitButton className="btn-primary ml-auto">일정 넣기</SubmitButton>
+          </div>
+        </form>
+        <form action={saveTermEnd} className="flex flex-wrap items-center gap-2 text-sm">
+          <label htmlFor="termEnd" className="font-semibold">
+            학기 끝나는 날
+          </label>
+          <input id="termEnd" type="date" name="termEnd" defaultValue={calendar.termEnd ?? ""} className="field h-9 w-44 py-0" />
+          <SubmitButton className={SAVE}>저장</SubmitButton>
+          <span className="basis-full text-xs text-slate-500">정해 두면 예약할 때 &lsquo;학기 끝까지 매주&rsquo;를 고를 수 있어요.</span>
         </form>
       </Card>
 
