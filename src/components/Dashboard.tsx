@@ -12,7 +12,9 @@ import {
   MIN_W,
   WIDGET_NAMES,
   compact,
+  fill,
   usedRows,
+  type Shrunk,
   type WidgetId,
   type WidgetLayout,
 } from "@/lib/dashboard";
@@ -64,8 +66,8 @@ export function Dashboard({
   // 끌고 있는 동안에는 줄 높이를 고정한다 (줄 수가 바뀔 때마다 높이가 출렁이지 않게). 놓으면 다시 화면에 맞춘다.
   const [frozenRows, setFrozenRows] = useState<number | null>(null);
 
-  const update = useCallback((next: WidgetLayout[]) => {
-    const fixed = compact(next);
+  const update = useCallback((next: WidgetLayout[], shrunk?: Shrunk | null) => {
+    const fixed = fill(compact(next), shrunk);
     setLayout(fixed);
     save(fixed);
   }, []);
@@ -107,9 +109,14 @@ export function Dashboard({
       return g ? { ...w, x: g.x, y: g.y, w: g.w, h: g.h } : w;
     });
   const startMove = () => setFrozenRows(usedRows(layout));
-  const endMove = (l: Layout) => {
+  // 놓으면 빈자리를 이웃 위젯이 넓어져서 채운다. 줄인 위젯은 줄인 쪽으로 다시 커지지 않는다.
+  const endMove = (l: Layout, before?: { i: string; w: number; h: number } | null, after?: { w: number; h: number } | null) => {
     setFrozenRows(null);
-    update(fromRgl(l));
+    const shrunk =
+      before && after && (after.w < before.w || after.h < before.h)
+        ? { id: before.i as WidgetId, w: after.w < before.w, h: after.h < before.h }
+        : null;
+    update(fromRgl(l), shrunk);
   };
 
   const card = (it: WidgetLayout, editing: boolean) => {
@@ -225,11 +232,10 @@ export function Dashboard({
                 </span>
               ),
             }}
-            onLayoutChange={(l) => setLayout(compact(fromRgl(l)))}
             onDragStart={startMove}
             onResizeStart={startMove}
             onDragStop={(l) => endMove(l)}
-            onResizeStop={(l) => endMove(l)}
+            onResizeStop={(l, oldItem, newItem) => endMove(l, oldItem, newItem)}
           >
             {placed.map((it) => (
               <div key={it.id}>{card(it, true)}</div>

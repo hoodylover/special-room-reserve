@@ -20,13 +20,13 @@ export interface WidgetLayout {
   x: number; // 왼쪽에서 몇 번째 칸 (0~11)
   y: number; // 위에서 몇 번째 줄 (0~)
   w: number; // 가로 칸 (3~12)
-  h: number; // 세로 줄 (1~6)
+  h: number; // 세로 줄 (1~12)
   on: boolean;
 }
 
 export const COLS = 12;
 export const MIN_W = 3;
-export const MAX_H = 6;
+export const MAX_H = 12;
 /** 예약 목록을 특별실 현황에 합치면서 배치 저장 이름을 바꿨다 (예전 배치는 한 번 처음 배치로 돌아간다) */
 export const COOKIE = "sr-dash2";
 
@@ -64,7 +64,7 @@ export function parseLayout(raw: string | undefined | null): WidgetLayout[] {
       });
     }
     for (const d of DEFAULT_LAYOUT) if (!out.some((w) => w.id === d.id)) out.push({ ...d, y: 99 });
-    return compact(out);
+    return fill(compact(out));
   } catch {
     return DEFAULT_LAYOUT;
   }
@@ -89,4 +89,84 @@ export function compact(layout: WidgetLayout[]): WidgetLayout[] {
 /** 쓰인 줄 수 (화면 높이를 이만큼 나눈다) */
 export function usedRows(layout: WidgetLayout[]): number {
   return Math.max(1, ...layout.filter((w) => w.on).map((w) => w.y + w.h));
+}
+
+/** 어떤 위젯을 방금 줄였는지 (줄인 쪽으로 다시 커지지 않게) */
+export interface Shrunk {
+  id: WidgetId;
+  w: boolean; // 가로를 줄였다
+  h: boolean; // 세로를 줄였다
+}
+
+/**
+ * 빈자리 채우기: 위젯을 줄이거나 옮겨서 생긴 빈 칸을 옆·위아래 위젯이 넓어져서 채운다.
+ * - 가로 빈칸은 오른쪽 위젯이 왼쪽으로 넓어져서 먼저 채우고, 안 되면 왼쪽 위젯이 오른쪽으로 넓어진다.
+ * - 세로 빈칸(아래가 빈 곳)은 그 위 위젯이 아래로 길어져서 채운다.
+ * - 방금 줄인 위젯은 줄인 쪽으로 다시 커지지 않는다. 오른쪽(아래)이 끝까지 비면 끝으로 붙어서 이웃이 그 자리를 갖는다.
+ *   (한 칸만 줄여서 아직 이웃이 못 채우는 빈칸은 남는다. 같은 줄 위젯을 다 줄이면 그때 옆 위젯이 넓어진다)
+ */
+export function fill(layout: WidgetLayout[], shrunk?: Shrunk | null): WidgetLayout[] {
+  const items = layout.filter((w) => w.on).map((w) => ({ ...w }));
+  if (items.length === 0) return layout;
+  const rows = usedRows(items);
+  const taken = (x: number, y: number, self: WidgetLayout) =>
+    items.some((o) => o !== self && x >= o.x && x < o.x + o.w && y >= o.y && y < o.y + o.h);
+  const colFree = (it: WidgetLayout, x: number) => {
+    for (let y = it.y; y < it.y + it.h; y++) if (taken(x, y, it)) return false;
+    return true;
+  };
+  const rowFree = (it: WidgetLayout, y: number) => {
+    for (let x = it.x; x < it.x + it.w; x++) if (taken(x, y, it)) return false;
+    return true;
+  };
+
+  // 줄인 위젯의 오른쪽(아래)이 끝까지 비어 있으면 끝으로 붙여서, 비운 자리가 이웃 쪽에 생기게 한다
+  const k = shrunk ? items.find((w) => w.id === shrunk.id) : undefined;
+  if (k && shrunk?.w) {
+    let clear = true;
+    for (let x = k.x + k.w; x < COLS && clear; x++) clear = colFree(k, x);
+    if (clear) k.x = COLS - k.w;
+  }
+  if (k && shrunk?.h) {
+    let clear = true;
+    for (let y = k.y + k.h; y < rows && clear; y++) clear = rowFree(k, y);
+    if (clear) k.y = rows - k.h;
+  }
+
+  const grow = (skip: (it: WidgetLayout, dir: "w" | "h") => boolean) => {
+    for (let changed = true; changed; ) {
+      changed = false;
+      // 왼쪽으로 (오른쪽 이웃이 빈칸을 먼저 갖는다)
+      for (const it of items) {
+        if (skip(it, "w")) continue;
+        while (it.x > 0 && colFree(it, it.x - 1)) {
+          it.x--;
+          it.w++;
+          changed = true;
+        }
+      }
+      for (const it of items) {
+        if (skip(it, "w")) continue;
+        while (it.x + it.w < COLS && colFree(it, it.x + it.w)) {
+          it.w++;
+          changed = true;
+        }
+      }
+      for (const it of items) {
+        if (skip(it, "h")) continue;
+        while (it.y > 0 && rowFree(it, it.y - 1)) {
+          it.y--;
+          it.h++;
+          changed = true;
+        }
+        while (it.y + it.h < rows && rowFree(it, it.y + it.h)) {
+          it.h++;
+          changed = true;
+        }
+      }
+    }
+  };
+  grow((it, dir) => Boolean(k && it === k && shrunk?.[dir]));
+
+  return layout.map((w) => items.find((d) => d.id === w.id) ?? w);
 }
