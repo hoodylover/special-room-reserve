@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { cookies } from "next/headers";
 import { changeStatus } from "./actions";
 import { Dashboard, type WidgetView } from "@/components/Dashboard";
@@ -9,6 +10,7 @@ import { MemoBoard } from "@/components/MemoBoard";
 import { MyAlerts } from "@/components/MyAlerts";
 import { SharedRooms } from "@/components/SharedRooms";
 import { SetupNotice } from "@/components/SetupNotice";
+import { HomeSkeleton } from "@/components/Skeleton";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SubmitButton } from "@/components/SubmitButton";
 import { COOKIE, parseLayout, type WidgetId } from "@/lib/dashboard";
@@ -25,11 +27,21 @@ import type { Memo, Period, Reservation, Room, Schedule, SchoolClass, Teacher } 
 
 export const dynamic = "force-dynamic";
 
-export default async function Home({
-  searchParams,
-}: {
-  searchParams: Promise<{ date?: string; notice?: string }>;
-}) {
+type HomeProps = { searchParams: Promise<{ date?: string; notice?: string }> };
+
+/**
+ * 처음 열 때 화면 틀과 스켈레톤을 먼저 보내고, 데이터가 오면 바로 채운다.
+ * (저장 뒤 다시 그릴 때는 React가 이전 화면을 그대로 두었다가 바꾼다)
+ */
+export default function Home(props: HomeProps) {
+  return (
+    <Suspense fallback={<HomeSkeleton />}>
+      <HomeContent {...props} />
+    </Suspense>
+  );
+}
+
+async function HomeContent({ searchParams }: HomeProps) {
   const sp = await searchParams;
   const today = todayInSeoul();
   const date = isValidDate(sp.date) ? sp.date : today;

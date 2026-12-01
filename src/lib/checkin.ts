@@ -145,24 +145,22 @@ export async function releaseNoResponse(force = false, nowDate: Date = new Date(
   const today = todayInSeoul(nowDate);
   const now = nowTimeInSeoul(nowDate);
   const list = await store.listReservations(today);
-  let released = 0;
+  // 풀어 줄 예약을 먼저 고르고, 한꺼번에 바꾼다 (하나씩 기다리지 않게)
+  const jobs: Promise<unknown>[] = [];
   for (const r of list) {
     if (r.status !== "reserved" || r.confirmedAt) continue;
     if (now >= r.endTime) continue; // 이미 끝난 시간은 그대로 둔다
     if (phoneRooms.has(r.roomId)) {
       const plan = checkPlan(r, today, settings.waitMinutes);
       if (now < plan.releaseAt) continue;
-      const done = await store.updateReservationFields(
-        r.id,
-        { status: "unused", releasedReason: "no_response", checkinMisses: 2 },
-        ["reserved"],
+      jobs.push(
+        store.updateReservationFields(r.id, { status: "unused", releasedReason: "no_response", checkinMisses: 2 }, ["reserved"]),
       );
-      if (done) released++;
     } else if (noShowApplies(settings, r)) {
       if (now < noShowAt(r, today, settings.noShowMinutes)) continue;
-      const done = await store.updateReservationFields(r.id, { status: "unused", releasedReason: "no_show" }, ["reserved"]);
-      if (done) released++;
+      jobs.push(store.updateReservationFields(r.id, { status: "unused", releasedReason: "no_show" }, ["reserved"]));
     }
   }
+  const released = (await Promise.all(jobs)).filter(Boolean).length;
   return released;
 }

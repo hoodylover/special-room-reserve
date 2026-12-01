@@ -275,9 +275,9 @@ export async function changeStatus(form: FormData) {
   try {
     if (!["start", "unused", "end"].includes(action)) throw new StateError("알 수 없는 동작이에요.");
     const store = getStore();
-    const r = await store.getReservation(id);
+    // 예약 찾기와 누가 눌렀는지 확인은 동시에
+    const [r, actor] = await Promise.all([store.getReservation(id), resolveActor(form)]);
     if (!r) throw new NotFoundError();
-    const actor = await resolveActor(form);
     if (!canManage(r, actor)) throw new AuthError();
     await store.changeStatus(id, action);
     notice = ACTION_DONE[action];

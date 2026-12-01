@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { Suspense } from "react";
 import { NavSkeleton } from "@/components/NavSkeleton";
 import { StyleGuard } from "@/components/StyleGuard";
 import { Toast } from "@/components/Toast";
@@ -30,7 +31,10 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <body className="min-h-dvh bg-blue-50/60 text-slate-900 antialiased">
         <script dangerouslySetInnerHTML={{ __html: INSTALL_CATCH }} />
         <div className="page-wrap mx-auto max-w-4xl px-4 pb-16 pt-4">
-          <TopBar />
+          {/* 로그인 정보 확인을 기다리지 않고 화면 틀부터 보낸다 */}
+          <Suspense fallback={<div className="mb-5 h-10" aria-hidden />}>
+            <TopBar />
+          </Suspense>
           <div id="page">{children}</div>
           <NavSkeleton />
         </div>
