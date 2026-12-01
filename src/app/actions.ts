@@ -3,10 +3,13 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { actorFromCode, actorLabel, canManage, currentActor, signInTeacher, signOut, type Actor } from "@/lib/auth";
+import { blockedOn, getCalendar } from "@/lib/calendar";
+import { MAX_WEEKS, sameSeries } from "@/lib/series";
 import { ensureScheduled } from "@/lib/schedule";
 import { roomNow } from "@/lib/status";
 import { getStore } from "@/lib/store";
-import { isValidDate, isValidTime, nowTimeInSeoul, shiftDate, todayInSeoul } from "@/lib/time";
+import { isValidDate, isValidTime, nowTimeInSeoul, shiftDate, todayInSeoul, weekdayOf } from "@/lib/time";
+import { addWait, blockingFor, listWaits, removeWait } from "@/lib/waitlist";
 import {
   AuthError,
   ConflictError,
@@ -20,6 +23,13 @@ import { parseReservationForm, type FieldErrors } from "@/lib/validation";
 export interface FormState {
   errors: FieldErrors;
   values?: Record<string, string>;
+  /** 시간이 겹쳐서 못 잡았을 때: 대기 신청을 할 수 있어요 */
+  waitable?: boolean;
+}
+
+
+function shortDate(d: string) {
+  return `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 }
 
 /** 돌아갈 주소. 우리 앱 안의 경로만 허용 */
@@ -87,6 +97,9 @@ export async function logout() {
 
 export async function saveReservation(_prev: FormState, form: FormData): Promise<FormState> {
   const { values, input, errors } = parseReservationForm(form);
+  const repeat = String(form.get("repeat") ?? "1");
+  const repeatUntil = String(form.get("repeatUntil") ?? "");
+  Object.assign(values, { repeat, repeatUntil });
   if (!input) return { errors, values };
 
   const actor = await currentActor();
@@ -94,46 +107,157 @@ export async function saveReservation(_prev: FormState, form: FormData): Promise
     return { errors: { form: "예약하려면 먼저 교사 코드로 들어와 주세요." }, values };
   }
   const idRaw = String(form.get("id") ?? "");
-  const weeks = Math.max(1, Math.min(20, Number(form.get("repeatWeeks") ?? 1) || 1));
   const store = getStore();
+  const calendar = await getCalendar();
   let notice = "예약을 추가했어요.";
   try {
+    // 학사일정에서 '예약 막기'인 날은 관리자만 예약할 수 있어요
+    const blocked = blockedOn(calendar, input.useDate);
+    const before = idRaw ? await store.getReservation(Number(idRaw)) : null;
+    if (blocked && !actor.isAdmin && before?.useDate !== input.useDate) {
+      return { errors: { useDate: `${blocked.label} 날이라 예약이 막혀 있어요.`, form: `${blocked.label} 날이라 예약이 막혀 있어요. 꼭 필요하면 관리자에게 말해 주세요.` }, values };
+    }
     if (idRaw) {
-      const current = await store.getReservation(Number(idRaw));
+      const current = before;
       if (!current) throw new NotFoundError();
       if (!canManage(current, actor)) throw new AuthError();
       await store.updateReservation(Number(idRaw), { ...input, roleLabel: current.roleLabel });
       notice = "예약을 수정했어요.";
     } else {
+      // 반복: 몇 주 동안 또는 정한 날(학기 끝)까지 매주 같은 요일·시간
+      let dates = [input.useDate];
+      if (repeat === "until" || repeat === "term") {
+        if (!isValidDate(repeatUntil) || repeatUntil < input.useDate) {
+          return { errors: { form: "반복이 끝나는 날을 예약 날짜 뒤로 골라 주세요." }, values };
+        }
+        dates = [];
+        for (let d = input.useDate; d <= repeatUntil && dates.length < MAX_WEEKS; d = shiftDate(d, 7)) dates.push(d);
+      } else {
+        const weeks = Math.max(1, Math.min(MAX_WEEKS, Number(repeat) || 1));
+        dates = Array.from({ length: weeks }, (_, w) => shiftDate(input.useDate, 7 * w));
+      }
       const base = {
         ...input,
         roleLabel: actorLabel(actor),
         teacherId: actor.teacher?.id ?? null,
         source: "manual" as const,
       };
-      await store.createReservation(base);
-      const skipped: string[] = [];
-      for (let w = 1; w < weeks; w++) {
-        const d = shiftDate(input.useDate, 7 * w);
-        try {
-          await store.createReservation({ ...base, useDate: d });
-        } catch (err) {
-          if (err instanceof ConflictError) skipped.push(d.slice(5).replace("-", "/"));
-          else throw err;
+      if (dates.length === 1) {
+        await store.createReservation(base);
+      } else {
+        const made: string[] = [];
+        const clash: string[] = [];
+        const closed: string[] = [];
+        for (const d of dates) {
+          if (blockedOn(calendar, d) && !actor.isAdmin) {
+            closed.push(shortDate(d));
+            continue;
+          }
+          try {
+            await store.createReservation({ ...base, useDate: d });
+            made.push(d);
+          } catch (err) {
+            if (err instanceof ConflictError) clash.push(shortDate(d));
+            else throw err;
+          }
         }
-      }
-      if (weeks > 1) {
-        notice = `매주 ${weeks}번 예약했어요.`;
-        if (skipped.length) notice += ` (${skipped.join(", ")}은 겹쳐서 빼고)`;
+        if (made.length === 0) throw new ConflictError("반복할 날이 모두 겹치거나 막혀 있어서 한 번도 예약하지 못했어요.");
+        notice = `매주 ${"월화수목금토일"[weekdayOf(input.useDate) - 1]}요일 ${made.length}번 예약했어요 (${shortDate(made[0])}~${shortDate(made.at(-1)!)}).`;
+        if (clash.length) notice += ` 겹친 날 ${clash.join(", ")}은 빼고 했어요.`;
+        if (closed.length) notice += ` 학사일정으로 막힌 날 ${closed.join(", ")}도 뺐어요.`;
       }
     }
   } catch (err) {
     const message = messageOf(err, "저장하지 못했어요. 잠시 뒤 다시 시도해 주세요.");
-    if (err instanceof ConflictError) return { errors: { startTime: message, form: message }, values };
+    if (err instanceof ConflictError) {
+      return { errors: { startTime: message, form: message }, values, waitable: !idRaw && Boolean(actor.teacher) };
+    }
     return { errors: { form: message }, values };
   }
   revalidatePath("/");
   redirect(withNotice(homeFor(input.useDate), notice));
+}
+
+// ───────────── 대기 신청 ─────────────
+
+/** 이미 찬 시간에 줄 서기. 비면 홈 화면 알림으로 알려 줘요. */
+export async function joinWaitlist(form: FormData) {
+  const { input } = parseReservationForm(form);
+  let notice: string;
+  let failed = false;
+  try {
+    const actor = await currentActor();
+    if (!actor.teacher) throw new AuthError("대기 신청은 교사 코드로 들어와야 할 수 있어요.");
+    if (!input) throw new StateError("특별실·날짜·시간을 다시 확인해 주세요.");
+    if (input.useDate < todayInSeoul()) throw new StateError("지난 날짜에는 대기 신청을 할 수 없어요.");
+    const r = await addWait({
+      roomId: input.roomId,
+      date: input.useDate,
+      startTime: input.startTime,
+      endTime: input.endTime,
+      purpose: input.purpose,
+      teacherId: actor.teacher.id,
+      label: actor.teacher.name,
+    });
+    notice = r.added
+      ? `대기 신청했어요${r.ahead > 0 ? ` (앞에 ${r.ahead}명)` : ""}. 그 시간이 비면 홈 화면에 알림이 떠요.`
+      : "이미 대기 신청한 시간이에요. 비면 홈 화면에 알림이 떠요.";
+  } catch (err) {
+    notice = messageOf(err, "대기 신청을 하지 못했어요. 잠시 뒤 다시 시도해 주세요.");
+    failed = true;
+  }
+  revalidatePath("/");
+  redirect(withNotice(homeFor(input?.useDate ?? ""), notice, failed));
+}
+
+export async function cancelWait(form: FormData) {
+  const id = String(form.get("id") ?? "");
+  const back = safeReturn(form.get("returnTo"), "/");
+  const actor = await currentActor();
+  const w = (await listWaits()).find((x) => x.id === id);
+  if (w && (actor.isAdmin || (actor.teacher && w.teacherId === actor.teacher.id))) await removeWait(id);
+  revalidatePath("/");
+  redirect(withNotice(back, "대기 신청을 취소했어요."));
+}
+
+/** 대기하던 시간이 비었을 때 '바로 예약' */
+export async function claimWait(form: FormData) {
+  const id = String(form.get("id") ?? "");
+  const back = safeReturn(form.get("returnTo"), "/");
+  let notice: string;
+  let failed = false;
+  try {
+    const actor = await currentActor();
+    const w = (await listWaits()).find((x) => x.id === id);
+    if (!w) throw new NotFoundError("대기 신청을 찾을 수 없어요. 이미 예약했거나 취소했을 수 있어요.");
+    if (!actor.teacher || w.teacherId !== actor.teacher.id) throw new AuthError("대기 신청한 선생님만 예약할 수 있어요.");
+    const store = getStore();
+    const list = await store.listReservations(w.date);
+    const today = todayInSeoul();
+    // 오늘 이미 시작한 시간이면 지금부터 예약
+    const start = w.date === today && nowTimeInSeoul() > w.startTime ? nowTimeInSeoul() : w.startTime;
+    if (start >= w.endTime) throw new StateError("그 시간이 이미 지났어요.");
+    if (blockingFor({ ...w, startTime: start }, list).length > 0) {
+      throw new ConflictError("아쉽게도 다른 선생님이 먼저 예약했어요. 대기는 그대로 두었어요.");
+    }
+    await store.createReservation({
+      roomId: w.roomId,
+      useDate: w.date,
+      startTime: start,
+      endTime: w.endTime,
+      purpose: w.purpose || "대기 후 예약",
+      roleLabel: actorLabel(actor),
+      teacherId: actor.teacher.id,
+      source: "manual",
+    });
+    await removeWait(id);
+    notice = `대기하던 시간을 예약했어요 (${shortDate(w.date)} ${start}–${w.endTime}).`;
+  } catch (err) {
+    notice = messageOf(err, "예약하지 못했어요. 잠시 뒤 다시 시도해 주세요.");
+    failed = true;
+  }
+  revalidatePath("/");
+  redirect(withNotice(back, notice, failed));
 }
 
 const ACTION_DONE: Record<StatusAction, string> = {
@@ -180,7 +304,10 @@ export async function deleteReservation(form: FormData) {
       await store.changeStatus(id, "unused");
       notice = "시간표 예약이라 삭제 대신 미사용으로 바꿨어요.";
     } else {
+      const rest = form.get("series") === "1" ? await sameSeries(r) : [];
       await store.deleteReservation(id);
+      for (const x of rest) await store.deleteReservation(x.id);
+      if (rest.length) notice = `반복 예약 ${rest.length + 1}개를 삭제했어요.`;
     }
   } catch (err) {
     notice = messageOf(err, "삭제하지 못했어요. 잠시 뒤 다시 시도해 주세요.");

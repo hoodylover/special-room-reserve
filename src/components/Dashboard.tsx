@@ -72,6 +72,9 @@ export function Dashboard({
     window.addEventListener("resize", fit);
     const ro = new ResizeObserver(fit);
     if (gridRef.current?.parentElement) ro.observe(gridRef.current.parentElement);
+    // 위에 알림 배너가 나중에 생기거나 사라져도 다시 맞춘다
+    const main = gridRef.current?.closest("main");
+    if (main) for (const c of main.children) if (!c.contains(gridRef.current)) ro.observe(c);
     return () => {
       window.removeEventListener("resize", fit);
       ro.disconnect();
