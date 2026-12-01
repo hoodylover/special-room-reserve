@@ -41,23 +41,34 @@ export function SharedRooms({
   const nowIn = isToday && toMinutes(now) >= startMin && toMinutes(now) <= endMin;
 
   return (
-    <section aria-label="같이 쓰는 공간" className={bare ? "space-y-2" : "space-y-2 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-amber-200"}>
+    <section
+      aria-label="같이 쓰는 공간"
+      className={bare ? "fit-box space-y-2 md:flex md:h-full md:flex-col md:gap-2 md:space-y-0" : "space-y-2 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-amber-200"}
+    >
       {!bare && (
         <h2 className="flex items-center gap-2 text-base font-extrabold">
           <span className="rounded-md bg-amber-500 px-1.5 py-0.5 text-xs text-white">공용</span>
           같이 쓰는 공간 {isToday ? "오늘" : ""} 사용 시간
         </h2>
       )}
-      <ul className="space-y-3">
+      <ul className={bare ? "space-y-3 md:flex md:min-h-0 md:flex-1 md:flex-col md:gap-3 md:space-y-0" : "space-y-3"}>
         {rooms.map((room) => {
           const list = (byRoom.get(room.id) ?? [])
             .filter((r) => r.status !== "unused")
             .sort((a, b) => a.startTime.localeCompare(b.startTime));
           const s = isToday ? roomNow(list, now) : null;
-          const roomNotices = notices.filter((n) => n.roomId === room.id);
+          const roomNotices = mergeNotices(notices.filter((n) => n.roomId === room.id));
           return (
-            <li key={room.id} className="space-y-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+            <li
+              key={room.id}
+              className={
+                bare
+                  ? // 태블릿·컴퓨터: 위젯 높이를 공간 수만큼 나눠 쓴다
+                    `fit-box space-y-1.5 md:flex md:flex-[1_1_0] md:flex-col md:gap-1 md:space-y-0 ${middle.length ? "md:min-h-[5.5rem]" : "md:min-h-[4.75rem]"}`
+                  : "space-y-1.5"
+              }
+            >
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
                 <Link href={`/rooms/${room.id}`} className="font-bold hover:underline">
                   {room.name}
                 </Link>
@@ -74,7 +85,7 @@ export function SharedRooms({
                     ))}
                   <Link
                     href={`/reservations/new?date=${date}&room=${room.id}`}
-                    className="btn-sm px-2 py-0.5 text-xs text-blue-700 ring-1 ring-inset ring-blue-200 hover:bg-blue-50"
+                    className="btn-sm h-7 px-2 py-0.5 text-xs text-blue-700 ring-1 ring-inset ring-blue-200 hover:bg-blue-50"
                   >
                     + 예약
                   </Link>
@@ -83,7 +94,16 @@ export function SharedRooms({
 
               {/* 시간 막대 */}
               <div
-                className={`relative overflow-hidden rounded-lg bg-slate-50 ring-1 ring-inset ring-slate-200 ${middle.length ? "h-16" : "h-12"}`}
+                className={`relative overflow-hidden rounded-lg bg-slate-50 ring-1 ring-inset ring-slate-200 ${
+                  // 홈 위젯 안에서는 남는 높이만큼 막대가 늘어난다
+                  bare
+                    ? middle.length
+                      ? "h-16 md:h-auto md:max-h-28 md:min-h-[3.5rem] md:flex-1"
+                      : "h-12 md:h-auto md:max-h-24 md:min-h-[2.75rem] md:flex-1"
+                    : middle.length
+                      ? "h-16"
+                      : "h-12"
+                }`}
               >
                 {periods.map((p) => (
                   <span
@@ -123,7 +143,7 @@ export function SharedRooms({
                   <span className="absolute inset-y-0 w-0.5 bg-slate-900" style={{ left: pos(now) }} aria-label={`지금 ${now}`} />
                 )}
               </div>
-              <div className="relative h-3 text-[10px] tabular-nums text-slate-400" aria-hidden>
+              <div className="hide-xshort relative h-3 shrink-0 text-[10px] tabular-nums text-slate-400" aria-hidden>
                 {hours.map((h) => (
                   <span key={h} className="absolute -translate-x-1/2" style={{ left: pos(`${String(h).padStart(2, "0")}:00`) }}>
                     {h}시
@@ -132,7 +152,7 @@ export function SharedRooms({
               </div>
 
               {/* 글로 된 목록 */}
-              <p className="flex flex-wrap gap-1.5 text-xs">
+              <p className={`flex flex-wrap gap-1.5 text-xs ${bare ? "short-1line shrink-0 md:max-h-[3.1rem] md:overflow-hidden" : ""}`}>
                 {list.length === 0 ? (
                   <span className="text-slate-400">예약 없음</span>
                 ) : (
@@ -154,7 +174,7 @@ export function SharedRooms({
         })}
       </ul>
       {middle.length > 0 && (
-        <p className="flex items-center gap-3 text-[11px] text-slate-500">
+        <p className={`flex shrink-0 items-center gap-3 text-[11px] text-slate-500 ${bare ? "hide-short" : ""}`}>
           <span className="flex items-center gap-1">
             <span className="size-2.5 rounded-sm bg-blue-200" /> 초등 교시
           </span>
@@ -165,4 +185,17 @@ export function SharedRooms({
       )}
     </section>
   );
+}
+
+/** 같은 대상의 우선 배정 안내가 이어져 있으면 한 줄로 합친다 (예: 1~3교시 중학교와 협의 → 09:00–11:20) */
+function mergeNotices(list: Schedule[]): Schedule[] {
+  const sorted = [...list].sort((a, b) => a.startTime.localeCompare(b.startTime));
+  const out: Schedule[] = [];
+  for (const n of sorted) {
+    const last = out[out.length - 1];
+    if (last && last.target === n.target && last.note === n.note && toMinutes(n.startTime) - toMinutes(last.endTime) <= 15) {
+      if (n.endTime > last.endTime) out[out.length - 1] = { ...last, endTime: n.endTime };
+    } else out.push(n);
+  }
+  return out;
 }

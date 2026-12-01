@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { changeStatus } from "./actions";
 import { Dashboard, type WidgetView } from "@/components/Dashboard";
 import { DatePicker } from "@/components/DatePicker";
+import { FitGrid } from "@/components/FitGrid";
 import { LiveRefresh } from "@/components/LiveRefresh";
 import { MemoBoard } from "@/components/MemoBoard";
 import { MyAlerts } from "@/components/MyAlerts";
@@ -113,11 +114,11 @@ export default async function Home({
         rooms.length === 0 ? (
           noRooms
         ) : isToday ? (
-          <div className="grid min-h-full grid-cols-2 [grid-auto-rows:minmax(4.75rem,1fr)] gap-2 @md:grid-cols-3 @2xl:grid-cols-4 @5xl:grid-cols-6">
+          <FitGrid minW={110} minH={44} phoneH={76} aspect={2}>
             {rooms.map((room) => (
               <NowTile key={room.id} room={room} list={byRoom.get(room.id) ?? []} now={now} />
             ))}
-          </div>
+          </FitGrid>
         ) : (
           <p className="grid h-full place-items-center text-center text-sm text-slate-500">
             <span>
@@ -200,8 +201,8 @@ export default async function Home({
         rooms.length === 0 ? (
           noRooms
         ) : (
-          <div>
-            <div className="sticky top-0 z-10 border-b border-slate-100 bg-white">
+          <div className="fit-box flex h-full flex-col">
+            <div className="sticky top-0 z-10 shrink-0 border-b border-slate-100 bg-white">
               <DatePicker
                 date={date}
                 label={`${formatDateKo(date)}${isToday ? " · 오늘" : ""}`}
@@ -210,12 +211,14 @@ export default async function Home({
                 today={today}
               />
             </div>
-            <ul className="divide-y divide-slate-100">
-              {rooms.map((room) => (
-                <RoomRow key={room.id} room={room} date={date} today={today} now={now} list={byRoom.get(room.id) ?? []} actor={actor} />
-              ))}
-            </ul>
-            <p className="border-t border-slate-100 px-4 py-2 text-xs text-slate-500">
+            <div className="min-h-0 flex-1 overflow-auto px-1 py-1">
+              <FitGrid minW={220} minH={30} aspect={9} maxCols={3} grow gap={0} className="gap-x-3">
+                {rooms.map((room) => (
+                  <RoomRow key={room.id} room={room} date={date} today={today} now={now} list={byRoom.get(room.id) ?? []} actor={actor} />
+                ))}
+              </FitGrid>
+            </div>
+            <p className="hide-short shrink-0 border-t border-slate-100 px-4 py-2 text-xs text-slate-500">
               특별실 이름을 누르면 그날 예약을 자세히 보고 고칠 수 있어요. 특별실 컴퓨터에서 사용 여부를 묻게 하려면{" "}
               <Link href="/pc" className="font-semibold text-blue-700 underline">
                 특별실 PC 연결
@@ -336,8 +339,8 @@ function NowLessons({
       .filter((s) => isAfterSchool(s) && overlaps(s.startTime, s.endTime, slot.startTime, slot.endTime))
       .sort((a, b) => a.startTime.localeCompare(b.startTime));
     return (
-      <div className="space-y-2">
-        <p className="text-sm font-bold">
+      <div className="flex h-full flex-col gap-2">
+        <p className="shrink-0 text-sm font-bold">
           <span className="text-orange-700">{slot.label}</span>
           {after.state !== "in" && <span className="text-slate-500"> (다음)</span>}{" "}
           <span className="font-semibold tabular-nums text-slate-400">
@@ -347,20 +350,20 @@ function NowLessons({
         {list.length === 0 ? (
           <p className="text-sm text-slate-500">이 시간에는 방과후 수업이 없어요.</p>
         ) : (
-          <ul className="grid grid-cols-1 gap-1.5 @xs:grid-cols-2 @2xl:grid-cols-3">
+          <FitGrid minW={130} minH={34} phoneH={50} aspect={3.6} maxCols={4} gap={6} className="flex-1">
             {list.map((s) => (
-              <li key={s.id} className="flex items-center gap-2 rounded-xl bg-orange-50 p-1.5 ring-1 ring-orange-200">
+              <div key={s.id} className="fit-row flex items-center gap-2 overflow-hidden rounded-xl bg-orange-50 px-1.5 ring-1 ring-orange-200">
                 <span className="shrink-0 rounded-lg bg-orange-500 px-1.5 py-1 text-xs font-black leading-none text-white">방과후</span>
                 <span className="min-w-0 flex-1">
-                  <b className="block truncate text-sm text-orange-950">{s.note || "방과후 수업"}</b>
-                  <span className="block truncate text-xs text-slate-500">
+                  <b className="t-keep block truncate text-orange-950">{s.note || "방과후 수업"}</b>
+                  <span className="t-sub block truncate text-slate-500">
                     {s.roomId ? "📍" : "🏫"} {s.roomId ? nameOf(rooms, s.roomId) : s.place || "교실"}
                     {afterSchoolInstructor(s.target) && ` · ${afterSchoolInstructor(s.target)}`} · {s.startTime}–{s.endTime}
                   </span>
                 </span>
-              </li>
+              </div>
             ))}
-          </ul>
+          </FitGrid>
         )}
       </div>
     );
@@ -370,8 +373,8 @@ function NowLessons({
     .filter((s) => s.classId && !isAfterSchool(s) && overlaps(s.startTime, s.endTime, period.startTime, period.endTime))
     .sort((a, b) => nameOf(classes, a.classId).localeCompare(nameOf(classes, b.classId), "ko", { numeric: true }));
   return (
-    <div className="space-y-2">
-      <p className="text-sm font-bold">
+    <div className="flex h-full flex-col gap-2">
+      <p className="shrink-0 text-sm font-bold">
         <span className="text-blue-700">{period.label}</span>
         {state !== "in" && <span className="text-slate-500"> (다음)</span>}{" "}
         <span className="font-semibold tabular-nums text-slate-400">
@@ -382,28 +385,28 @@ function NowLessons({
       {lessons.length === 0 ? (
         <p className="text-sm text-slate-500">이 시간에는 전담 수업이 없어요.</p>
       ) : (
-        <ul className="grid grid-cols-1 gap-1.5 @xs:grid-cols-2 @2xl:grid-cols-3">
+        <FitGrid minW={130} minH={34} phoneH={50} aspect={3.6} maxCols={4} gap={6} className="flex-1">
           {lessons.map((s) => {
             const cls = nameOf(classes, s.classId);
             const subject = s.note || (s.teacherId ? "전담" : "담임 수업");
             const room = s.roomId ? nameOf(rooms, s.roomId) : s.place || "교실";
             const teacher = nameOf(teachers, s.teacherId);
             return (
-              <li key={s.id} className="flex items-center gap-2 rounded-xl bg-slate-50 p-1.5 ring-1 ring-slate-200">
-                <span className={`shrink-0 rounded-lg px-1.5 py-1 text-sm font-black leading-none ${gradeBadge(cls)}`}>{cls}</span>
+              <div key={s.id} className="fit-row flex items-center gap-2 overflow-hidden rounded-xl bg-slate-50 px-1.5 ring-1 ring-slate-200">
+                <span className={`t-keep shrink-0 rounded-lg px-1.5 py-1 font-black !leading-none ${gradeBadge(cls)}`}>{cls}</span>
                 <span className="min-w-0 flex-1">
-                  <b className={`inline-block max-w-full truncate rounded px-1.5 text-sm ring-1 ring-inset ${SUBJECT_COLORS[colorIndex(subject)]}`}>
+                  <b className={`t-keep inline-block max-w-full truncate rounded px-1.5 ring-1 ring-inset ${SUBJECT_COLORS[colorIndex(subject)]}`}>
                     {subject}
                   </b>
-                  <span className="block truncate text-xs text-slate-500">
+                  <span className="t-sub block truncate text-slate-500">
                     {s.roomId ? "📍" : "🏫"} {room}
                     {teacher && ` · ${teacher}`}
                   </span>
                 </span>
-              </li>
+              </div>
             );
           })}
-        </ul>
+        </FitGrid>
       )}
     </div>
   );
@@ -415,22 +418,25 @@ function NowTile({ room, list, now }: { room: Room; list: Reservation[]; now: st
   return (
     <Link
       href={`/rooms/${room.id}`}
-      className={`flex min-h-20 min-w-0 flex-col justify-between gap-1 rounded-xl p-2.5 text-white @lg:p-3 shadow-sm transition active:scale-[0.98] ${
+      className={`fit-tile min-h-0 min-w-0 overflow-hidden rounded-xl text-white shadow-sm transition active:scale-[0.98] ${
         busy ? "bg-rose-600 hover:bg-rose-700" : "bg-emerald-600 hover:bg-emerald-700"
       }`}
     >
-      <span className="truncate text-base font-extrabold @lg:text-lg">{room.name}</span>
+      {/* 칸 크기(cqh·cqw)에 맞춘 여백은 안쪽 상자에 줘야 칸 기준으로 계산된다 */}
+      <span className="flex h-full flex-col justify-center gap-[5cqh] px-[min(0.8rem,6cqw)] py-[min(0.8rem,8cqh)]">
+      <span className="t-name shrink-0 truncate font-extrabold">{room.name}</span>
       {busy ? (
-        <span className="min-w-0 text-xs leading-snug @lg:text-sm">
-          <b className="block truncate text-sm @lg:text-base">사용 중 · {s.current.endTime}까지</b>
-          <span className="block truncate">{s.current.roleLabel}</span>
+        <span className="min-w-0">
+          <b className="t-main block truncate">사용 중 · {s.current.endTime}까지</b>
+          <span className="t-sub block truncate opacity-90">{s.current.roleLabel}</span>
         </span>
       ) : (
-        <span className="min-w-0 text-xs leading-snug @lg:text-sm">
-          <b className="block truncate text-sm @lg:text-base">비어 있음 · 바로 사용</b>
-          <span className="block truncate">{s.next ? `다음 ${s.next.startTime} ${s.next.roleLabel}` : "오늘 남은 예약 없음"}</span>
+        <span className="min-w-0">
+          <b className="t-main block truncate">비어 있음 · 바로 사용</b>
+          <span className="t-sub block truncate opacity-90">{s.next ? `다음 ${s.next.startTime} ${s.next.roleLabel}` : "오늘 남은 예약 없음"}</span>
         </span>
       )}
+      </span>
     </Link>
   );
 }
@@ -461,14 +467,14 @@ function RoomRow({
   const sorted = [...list].sort((a, b) => a.startTime.localeCompare(b.startTime));
   const shown = sorted.slice(0, 6);
   return (
-    <li>
-      <details className="group">
-        <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-2.5 hover:bg-slate-50 [&::-webkit-details-marker]:hidden">
+    <div className="@container/row min-w-0 border-b border-slate-100">
+      <details className="group h-full">
+        <summary className="flex h-full min-h-[2.1rem] cursor-pointer list-none items-center gap-3 rounded-lg px-3 py-1 hover:bg-slate-50 group-open:h-auto group-open:py-2 [&::-webkit-details-marker]:hidden">
           <span className="w-4 shrink-0 text-slate-400 transition group-open:rotate-90" aria-hidden>
             ›
           </span>
-          <span className="w-24 shrink-0 truncate font-bold sm:w-28">{room.name}</span>
-          <span className="flex min-w-0 flex-1 flex-wrap gap-1.5">
+          <span className="w-20 shrink-0 truncate font-bold @min-[24rem]/row:w-28">{room.name}</span>
+          <span className="flex max-h-[1.45rem] min-w-0 flex-1 flex-wrap gap-1 overflow-hidden">
             {sorted.length === 0 ? (
               <span className="text-sm text-slate-400">예약 없음</span>
             ) : (
@@ -493,7 +499,7 @@ function RoomRow({
               </>
             )}
           </span>
-          <span className="shrink-0 text-xs font-semibold text-slate-400">{sorted.length > 0 && `${sorted.length}건`}</span>
+          <span className="hidden shrink-0 text-xs font-semibold text-slate-400 @min-[24rem]/row:inline">{sorted.length > 0 && `${sorted.length}건`}</span>
         </summary>
         <div className="border-t border-slate-100 bg-slate-50/60">
           {sorted.length > 0 && (
@@ -513,7 +519,7 @@ function RoomRow({
           </div>
         </div>
       </details>
-    </li>
+    </div>
   );
 }
 
