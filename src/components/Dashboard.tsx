@@ -10,6 +10,7 @@ import {
   DEFAULT_LAYOUT,
   MAX_H,
   MIN_W,
+  PRESETS,
   WIDGET_NAMES,
   compact,
   fill,
@@ -209,6 +210,34 @@ export function Dashboard({
           <button type="button" onClick={() => update(DEFAULT_LAYOUT)} className="btn-sm text-blue-800 hover:bg-blue-100">
             처음 배치로
           </button>
+          <div className="flex w-full flex-wrap items-center gap-2 border-t border-blue-200/70 pt-2">
+            <span className="font-bold text-blue-900">추천 배치</span>
+            {PRESETS.map((p) => {
+              const same = p.layout.every((d) => {
+                const w = layout.find((x) => x.id === d.id);
+                return w && w.on === d.on && (!d.on || (w.x === d.x && w.y === d.y && w.w === d.w && w.h === d.h));
+              });
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => update(p.layout.map((w) => ({ ...w })))}
+                  aria-pressed={same}
+                  title={`${p.name}: ${p.desc}`}
+                  className={`flex items-center gap-2 rounded-xl bg-white px-2 py-1.5 text-left ring-1 ring-inset hover:bg-blue-100 ${
+                    same ? "ring-2 ring-blue-600" : "ring-blue-200"
+                  }`}
+                >
+                  <MiniMap layout={p.layout} />
+                  <span className="leading-tight">
+                    <b className="block text-sm text-slate-800">{p.name}</b>
+                    <span className="block text-[11px] text-slate-500">{p.desc}</span>
+                  </span>
+                </button>
+              );
+            })}
+            <span className="text-xs text-blue-800/70">누르면 바로 바뀌고, 그다음 끌어서 더 고칠 수 있어요.</span>
+          </div>
         </div>
       )}
 
@@ -270,5 +299,33 @@ export function Dashboard({
         )}
       </div>
     </div>
+  );
+}
+
+/** 추천 배치 버튼 안의 작은 미리보기 (위젯 자리를 색 상자로) */
+const MINI_COLOR: Record<WidgetId, string> = {
+  bell: "bg-blue-600",
+  rooms: "bg-emerald-500",
+  lessons: "bg-sky-300",
+  shared: "bg-amber-400",
+  memos: "bg-yellow-200",
+};
+function MiniMap({ layout }: { layout: WidgetLayout[] }) {
+  const on = layout.filter((w) => w.on);
+  const rows = usedRows(on);
+  return (
+    <span
+      aria-hidden
+      className="grid h-9 w-14 shrink-0 gap-[2px] rounded-md bg-slate-100 p-[2px]"
+      style={{ gridTemplateColumns: `repeat(${COLS}, 1fr)`, gridTemplateRows: `repeat(${rows}, 1fr)` }}
+    >
+      {on.map((w) => (
+        <span
+          key={w.id}
+          className={`rounded-[2px] ${MINI_COLOR[w.id]}`}
+          style={{ gridColumn: `${w.x + 1} / span ${w.w}`, gridRow: `${w.y + 1} / span ${w.h}` }}
+        />
+      ))}
+    </span>
   );
 }

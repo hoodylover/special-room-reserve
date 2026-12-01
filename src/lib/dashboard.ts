@@ -39,6 +39,44 @@ export const DEFAULT_LAYOUT: WidgetLayout[] = [
   { id: "shared", x: 4, y: 3, w: 8, h: 2, on: true },
 ];
 
+/** 화면 꾸미기의 「추천 배치」 (누르면 한 번에 바뀌고, 그 뒤로도 끌어서 고칠 수 있다) */
+export interface Preset {
+  id: string;
+  name: string;
+  desc: string;
+  layout: WidgetLayout[];
+}
+
+const L = (id: WidgetId, x: number, y: number, w: number, h: number, on = true): WidgetLayout => ({ id, x, y, w, h, on });
+
+export const PRESETS: Preset[] = [
+  { id: "basic", name: "기본", desc: "다 골고루", layout: DEFAULT_LAYOUT },
+  {
+    id: "rooms",
+    name: "특별실 중심",
+    desc: "특별실 현황을 크게",
+    layout: [L("rooms", 0, 0, 9, 4), L("bell", 9, 0, 3, 1), L("lessons", 9, 1, 3, 3), L("shared", 0, 4, 12, 2), L("memos", 0, 6, 4, 2, false)],
+  },
+  {
+    id: "office",
+    name: "교무실 PC",
+    desc: "메모까지 한눈에",
+    layout: [L("bell", 0, 0, 3, 1), L("lessons", 0, 1, 3, 3), L("rooms", 3, 0, 6, 4), L("memos", 9, 0, 3, 4), L("shared", 0, 4, 12, 2)],
+  },
+  {
+    id: "teacher",
+    name: "전담 교사용",
+    desc: "지금 수업을 크게",
+    layout: [L("bell", 0, 0, 5, 1), L("lessons", 0, 1, 5, 4), L("rooms", 5, 0, 7, 3), L("shared", 5, 3, 7, 2), L("memos", 0, 5, 4, 2, false)],
+  },
+  {
+    id: "kiosk",
+    name: "큰 화면·복도",
+    desc: "교시와 특별실만",
+    layout: [L("bell", 0, 0, 12, 1), L("rooms", 0, 1, 12, 5), L("lessons", 0, 6, 4, 2, false), L("memos", 0, 6, 4, 2, false), L("shared", 0, 6, 4, 2, false)],
+  },
+];
+
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(n)));
 
 /** 저장된 값을 믿을 수 있게 고친다. 새로 생긴 위젯은 맨 아래에 기본 크기로 붙인다. */
