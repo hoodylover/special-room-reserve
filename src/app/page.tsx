@@ -17,7 +17,7 @@ import { canManage, currentActor, type Actor } from "@/lib/auth";
 import { eventsOn, getCalendar, rangeLabel, upcoming, type CalendarEvent } from "@/lib/calendar";
 import { ensureScheduled } from "@/lib/schedule";
 import { activeMiddle, afterSchoolSlots, getSchoolSettings, pickPeriod, sharedRooms, type PeriodState } from "@/lib/school";
-import { scheduleLevel } from "@/lib/level";
+import { LEVEL_COOKIE, levelOfTeacher, parseView, scheduleLevel } from "@/lib/level";
 import { effectiveStatus, roomNow } from "@/lib/status";
 import { load } from "@/lib/store/load";
 import { afterSchoolWho, isAfterSchool } from "@/lib/store/types";
@@ -60,6 +60,7 @@ export default async function Home({
       store.listTeachers(),
       cookies().then((c) => c.get(COOKIE)?.value),
       getCalendar(),
+      cookies().then((c) => c.get(LEVEL_COOKIE)?.value),
     ]);
   });
   if (!loaded.ok) {
@@ -70,13 +71,15 @@ export default async function Home({
       </main>
     );
   }
-  const [rooms, reservations, actor, periods, schedules, school, memos, classes, teachers, layoutCookie, calendar] = loaded.data;
+  const [rooms, reservations, actor, periods, schedules, school, memos, classes, teachers, layoutCookie, calendar, levelCookie] = loaded.data;
   // 학사일정: 보는 날의 일정, 없으면 2주 안의 다음 일정 한 줄
   const dayEvents = eventsOn(calendar, date);
   const nextEvent = dayEvents.length === 0 ? (upcoming(calendar, date, 14).find((e) => e.from > date) ?? null) : null;
   const weekday = weekdayOf(date);
   const shared = sharedRooms(school, rooms);
   const both = school.mode === "both";
+  // 초중등 모드: '지금 전담 수업' 위젯은 이 기기에서 고른 학교급 → 들어온 선생님의 학교급 → 둘 다
+  const view = both ? (parseView(levelCookie) ?? levelOfTeacher(actor.teacher, classes, schedules) ?? "all") : "elem";
   const notices = schedules.filter((s) => s.weekday === weekday && !s.classId && !s.target.startsWith("방과후") && s.roomId);
   const returnTo = isToday ? "/" : `/?date=${date}`;
   const byRoom = new Map<number, Reservation[]>();
@@ -169,11 +172,13 @@ export default async function Home({
       link: { href: "/now", label: "크게 보기 →" },
       node: (
         <NowLessons
-          period={schoolDay && elemNow.state !== "after" ? elemNow.period : null}
-          mid={schoolDay && both ? pickPeriod(activeMiddle(school), now) : null}
+          period={schoolDay && view !== "mid" && elemNow.state !== "after" ? elemNow.period : null}
+          mid={schoolDay && both && view !== "elem" ? pickPeriod(activeMiddle(school), now) : null}
           after={schoolDay && afterNow && afterNow.state !== "after" ? afterNow : null}
           state={elemNow.state}
-          schedules={schedules.filter((s) => s.weekday === weekday)}
+          schedules={schedules.filter(
+            (s) => s.weekday === weekday && (view === "all" || isAfterSchool(s) || scheduleLevel(s, classes) === view),
+          )}
           rooms={rooms}
           classes={classes}
           teachers={teachers}

@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { LevelTabs } from "@/components/LevelTabs";
-import { LEVEL_COOKIE, parseLevel, periodsFor, scheduleLevel, type Level } from "@/lib/level";
+import { LEVEL_COOKIE, levelOfTeacher, parseView, periodsFor, scheduleLevel, type Level, type ViewLevel } from "@/lib/level";
+import { currentActor } from "@/lib/auth";
 import { LiveRefresh } from "@/components/LiveRefresh";
 import { SetupNotice } from "@/components/SetupNotice";
 import { activeMiddle, afterSchoolSlots, getSchoolSettings, pickPeriod, type PeriodState } from "@/lib/school";
@@ -40,17 +41,23 @@ export default async function NowPage({
       store.listSchedules(),
       getSchoolSettings(),
       cookies().then((c) => c.get(LEVEL_COOKIE)?.value),
+      currentActor(),
     ]),
   );
   if (!loaded.ok) return <SetupNotice problem={loaded.problem} />;
-  const [rooms, classes, teachers, elemPeriods, allSchedules, school, levelCookie] = loaded.data;
+  const [rooms, classes, teachers, elemPeriods, allSchedules, school, levelCookie, actor] = loaded.data;
   const ctx: Ctx = { rooms, classes, teachers };
   const middle = activeMiddle(school);
   const both = middle.length > 0;
   // 초중등 모드: 초등 | 중등 중 고른 쪽 반·시정으로 본다 (이 기기에서 마지막에 고른 것 기억)
-  const level: Level = both ? (parseLevel(sp.lv) ?? parseLevel(levelCookie) ?? "elem") : "elem";
+  // 처음엔 들어온 선생님의 학교급(초등·중등)으로, 고른 적이 있으면 그것(쿠키)으로. 초중등(all)은 둘 다 초등 교시 칸에 같이
+  const shown: ViewLevel = both
+    ? (parseView(sp.lv) ?? parseView(levelCookie) ?? levelOfTeacher(actor.teacher, classes, allSchedules) ?? "elem")
+    : "elem";
+  const level: Level = shown === "mid" ? "mid" : "elem";
   const periods = periodsFor(level, elemPeriods, middle);
-  const schedules = both ? allSchedules.filter((s) => isAfterSchool(s) || scheduleLevel(s, classes) === level) : allSchedules;
+  const schedules =
+    both && shown !== "all" ? allSchedules.filter((s) => isAfterSchool(s) || scheduleLevel(s, classes) === level) : allSchedules;
 
   const elemNow = pickPeriod(elemPeriods, now);
   const midNow = pickPeriod(middle, now);
@@ -85,12 +92,12 @@ export default async function NowPage({
   // 방과후: 교시를 보고 있으면 그 시간과 겹치는 것, 방과후를 보고 있으면 그날 전부
   const after = period ? afterToday.filter((s) => overlaps(s.startTime, s.endTime, period.startTime, period.endTime)) : afterToday;
 
-  const qs = (o: { day?: number; period?: number | "after"; view?: string; lv?: Level }) => {
+  const qs = (o: { day?: number; period?: number | "after"; view?: string; lv?: ViewLevel }) => {
     const p = new URLSearchParams();
     if (o.day) p.set("day", String(o.day));
     if (o.period) p.set("period", String(o.period));
     if (o.view === "day") p.set("view", "day");
-    if (both && sp.lv && !o.lv) p.set("lv", level);
+    if (both && sp.lv && !o.lv) p.set("lv", shown);
     if (o.lv) p.set("lv", o.lv);
     const s = p.toString();
     return s ? `/now?${s}` : "/now";
@@ -110,10 +117,11 @@ export default async function NowPage({
         </div>
         {both && (
           <LevelTabs
-            level={level}
+            level={shown}
             hrefs={{
               elem: qs({ day: sp.day ? chosenDay : undefined, view, lv: "elem" }),
               mid: qs({ day: sp.day ? chosenDay : undefined, view, lv: "mid" }),
+              all: qs({ day: sp.day ? chosenDay : undefined, view, lv: "all" }),
             }}
             className="ml-auto"
           />
@@ -210,6 +218,7 @@ export default async function NowPage({
           day={chosenDay}
           periods={periods}
           middle={both && level === "elem" ? middle : []}
+          all={shown === "all"}
           level={level}
           list={daySchedules}
           after={afterToday}
@@ -227,7 +236,7 @@ export default async function NowPage({
               ) : (
                 period && (
                   <>
-                    {DAY_LABEL[chosenDay]}요일 {both && <span className="text-slate-500">{level === "mid" ? "중등" : "초등"}</span>}{" "}
+                    {DAY_LABEL[chosenDay]}요일 {both && shown !== "all" && <span className="text-slate-500">{level === "mid" ? "중등" : "초등"}</span>}{" "}
                     <span className={level === "mid" ? "text-indigo-700" : "text-blue-700"}>{period.label}</span>{" "}
                     <span className="text-base font-semibold text-slate-500 tabular-nums">
                       {period.startTime}–{period.endTime}
@@ -417,6 +426,7 @@ function DayGrid({
   periods,
   middle,
   level,
+  all = false,
   list,
   after,
   ctx,
@@ -426,6 +436,7 @@ function DayGrid({
   periods: Period[];
   middle: Period[];
   level: Level;
+  all?: boolean;
   list: Schedule[];
   after: Schedule[];
   ctx: Ctx;
@@ -470,7 +481,7 @@ function DayGrid({
               return (
                 <tr key={p.no} className={`border-t border-slate-100 ${live ? "bg-blue-50" : ""}`}>
                   <th className={`sticky left-0 z-10 px-2 py-1.5 text-left align-top ${live ? "bg-blue-100" : "bg-white"}`}>
-                    <Link href={`/now?day=${day}&period=${p.no}${level === "mid" ? "&lv=mid" : ""}`} className="block hover:underline">
+                    <Link href={`/now?day=${day}&period=${p.no}${all ? "&lv=all" : level === "mid" ? "&lv=mid" : ""}`} className="block hover:underline">
                       <span className="flex items-center gap-1 font-extrabold">
                         {p.label}
                         {live && <span className="rounded bg-blue-700 px-1 text-[10px] text-white">지금</span>}

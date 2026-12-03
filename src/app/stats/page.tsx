@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { SetupNotice } from "@/components/SetupNotice";
+import { getSchoolSettings } from "@/lib/school";
 import { load } from "@/lib/store/load";
 import { RANGE_LABEL, computeStats, hours, rangeFor, type Bucket, type RangeKey } from "@/lib/stats";
 import { isValidDate, todayInSeoul } from "@/lib/time";
@@ -26,11 +27,11 @@ export default async function StatsPage({
   const until = to > today ? today : to;
 
   const loaded = await load((store) =>
-    Promise.all([store.listReservationsBetween(from, until < from ? from : until), store.listRooms(), store.listClasses()]),
+    Promise.all([store.listReservationsBetween(from, until < from ? from : until), store.listRooms(), store.listClasses(), getSchoolSettings()]),
   );
   if (!loaded.ok) return <SetupNotice problem={loaded.problem} />;
-  const [list, rooms, classes] = loaded.data;
-  const s = computeStats(list, rooms, classes, from, until);
+  const [list, rooms, classes, school] = loaded.data;
+  const s = computeStats(list, rooms, classes, from, until, school.mode === "mid");
   const top = s.byRoom.find((b) => b.used > 0);
   const unusedRate = s.total.used + s.total.unused > 0 ? Math.round((s.total.unused / (s.total.used + s.total.unused)) * 100) : 0;
   const csv = `/api/stats?from=${from}&to=${until}`;

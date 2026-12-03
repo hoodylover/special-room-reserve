@@ -1,4 +1,4 @@
-import type { Period, Schedule, SchoolClass } from "./types";
+import type { Period, Schedule, SchoolClass, Teacher } from "./types";
 
 /**
  * 학교급 (초중등 통합학교)
@@ -54,6 +54,19 @@ export function teacherLevel(teacherId: number, classes: SchoolClass[], schedule
 /** 쿠키 값 → 학교급 */
 export function parseLevel(v: string | undefined | null): Level | null {
   return v === "mid" ? "mid" : v === "elem" ? "elem" : null;
+}
+
+/** 화면에서 볼 학교급: 초등, 중등, 또는 초중등 함께(all) */
+export type ViewLevel = Level | "all";
+export const VIEW_LABEL: Record<ViewLevel, string> = { elem: "초등", mid: "중등", all: "초중등" };
+export function parseView(v: string | undefined | null): ViewLevel | null {
+  return v === "all" ? "all" : parseLevel(v);
+}
+
+/** 선생님의 학교급: 교사 정보에 정해 둔 것(school_level), 없으면 담임 반·시간표로 짐작 */
+export function levelOfTeacher(t: Teacher | null | undefined, classes: SchoolClass[], schedules: Schedule[]): Level | null {
+  if (!t) return null;
+  return parseLevel(t.schoolLevel ?? null) ?? teacherLevel(t.id, classes, schedules);
 }
 
 /**

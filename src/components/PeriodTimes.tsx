@@ -51,6 +51,9 @@ export function PeriodTimes({ elem, middle }: { elem: (Period | null)[]; middle:
     }
   };
 
+  // 고른 모드에서 안 쓰는 쪽은 흐리게 (form.group 안의 .mode-elem / .mode-mid 라디오)
+  const dim = (prefix: string) =>
+    prefix === "m" ? "group-has-[.mode-elem:checked]:opacity-35" : "group-has-[.mode-mid:checked]:opacity-35";
   const cell = (prefix: string, k: "start" | "end", no: number, value: string, label: string) => (
     <input
       type="time"
@@ -58,7 +61,7 @@ export function PeriodTimes({ elem, middle }: { elem: (Period | null)[]; middle:
       defaultValue={value}
       onFocus={remember}
       onChange={(e) => shift(e, prefix)}
-      className="field px-1.5 py-1.5"
+      className={`field px-1.5 py-1.5 ${dim(prefix)}`}
       aria-label={label}
     />
   );
@@ -77,8 +80,8 @@ export function PeriodTimes({ elem, middle }: { elem: (Period | null)[]; middle:
       <div className="overflow-x-auto">
         <div className="grid min-w-[22rem] grid-cols-[3.5rem_1fr_1fr_1fr_1fr] items-center gap-x-1.5 gap-y-1.5 text-sm">
           <span />
-          <span className="col-span-2 rounded-md bg-blue-50 py-1 text-center text-xs font-bold text-blue-800">초등</span>
-          <span className="col-span-2 rounded-md bg-indigo-50 py-1 text-center text-xs font-bold text-indigo-800">중등</span>
+          <span className={`col-span-2 rounded-md bg-blue-50 py-1 text-center text-xs font-bold text-blue-800 ${dim("")}`}>초등</span>
+          <span className={`col-span-2 rounded-md bg-indigo-50 py-1 text-center text-xs font-bold text-indigo-800 ${dim("m")}`}>중등</span>
           {elem.map((p, i) => {
             const no = i + 1;
             const m = middle.find((x) => x.no === no);

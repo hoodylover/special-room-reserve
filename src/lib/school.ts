@@ -1,6 +1,6 @@
 import "server-only";
 import { cookies } from "next/headers";
-import { LEVEL_COOKIE, parseLevel, teacherLevel, type Level } from "./level";
+import { LEVEL_COOKIE, levelOfTeacher, parseLevel, type Level } from "./level";
 import { getStore } from "./store";
 import { isValidTime } from "./time";
 import type { Period, Room } from "./types";
@@ -12,14 +12,23 @@ import type { Period, Room } from "./types";
  * - shared: 같이 쓰는 공간 (시청각실, 민원 면담실 등). 정한 적 없으면 이름으로 찾는다.
  * - after: 방과후 시간 (1부, 2부 …). 정한 적 없으면 마지막 교시 10분 뒤부터 16:00까지 한 칸.
  */
-export type SchoolMode = "elem" | "both";
-export const SCHOOL_MODE_LABEL: Record<SchoolMode, string> = { elem: "초등 모드", both: "초중등 모드 (학교 전체)" };
+/**
+ * - elem: 초등만. 시정 = periods 테이블(초등 시정)
+ * - mid: 중등만. 시정 = periods 테이블에 중등 시정을 넣어 쓴다 (반 이름에 '중'이 없어도 모두 중등 시정)
+ * - both: 초중등. periods 테이블 = 초등 시정, middle = 중등 시정 (중1-1처럼 '중' 반은 중등 시정)
+ * 어느 모드든 middle에는 중등 시정, elemSaved에는 중등 모드일 때 잠시 빼 둔 초등 시정이 남는다.
+ */
+export type SchoolMode = "elem" | "mid" | "both";
+export const SCHOOL_MODES: SchoolMode[] = ["elem", "mid", "both"];
+export const SCHOOL_MODE_LABEL: Record<SchoolMode, string> = { elem: "초등 모드", mid: "중등 모드", both: "초중등 모드" };
+export const parseMode = (v: unknown): SchoolMode => (v === "both" || v === "mid" ? v : "elem");
 
 export interface SchoolSettings {
   mode: SchoolMode;
   middle: Period[];
   shared: number[] | null; // null = 아직 안 정함 → 기본 이름으로
   after: Period[] | null; // null = 아직 안 정함 → 기본 방과후 시간
+  elemSaved: Period[] | null; // 중등 모드일 때 보관해 둔 초등 시정 (다시 초등·초중등으로 바꿀 때 씀)
 }
 
 const KEY = "school";
@@ -54,22 +63,23 @@ export async function getSchoolSettings(): Promise<SchoolSettings> {
     if (raw) {
       const v = JSON.parse(raw) as Partial<SchoolSettings>;
       return {
-        mode: v.mode === "both" ? "both" : "elem",
+        mode: parseMode(v.mode),
         middle: v.middle ? cleanPeriods(v.middle) : DEFAULT_MIDDLE_PERIODS,
         shared: Array.isArray(v.shared) ? v.shared.filter((n) => typeof n === "number") : null,
         after: Array.isArray(v.after) ? cleanPeriods(v.after) : null,
+        elemSaved: Array.isArray(v.elemSaved) ? cleanPeriods(v.elemSaved) : null,
       };
     }
   } catch (err) {
     console.error(err);
   }
-  return { mode: "elem", middle: DEFAULT_MIDDLE_PERIODS, shared: null, after: null };
+  return { mode: "elem", middle: DEFAULT_MIDDLE_PERIODS, shared: null, after: null, elemSaved: null };
 }
 
 export async function saveSchoolSettings(patch: Partial<SchoolSettings>) {
   const cur = await getSchoolSettings();
   const next = { ...cur, ...patch };
-  await getStore().setSetting(KEY, JSON.stringify({ mode: next.mode, middle: next.middle, shared: next.shared, after: next.after }));
+  await getStore().setSetting(KEY, JSON.stringify({ mode: next.mode, middle: next.middle, shared: next.shared, after: next.after, elemSaved: next.elemSaved }));
 }
 
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
@@ -146,7 +156,7 @@ export interface PeriodPick {
   level: Level;
 }
 
-/** 먼저 보여 줄 학교급: 그 선생님이 중학교 반 담임·교과면 중등, 아니면 이 기기에서 마지막에 고른 학교급 */
+/** 먼저 보여 줄 학교급: 그 선생님의 학교급(교사 정보, 없으면 담임 반·시간표로 짐작), 모르면 이 기기에서 마지막에 고른 학교급 */
 export async function periodPickFor(teacherId: number | null): Promise<PeriodPick> {
   const store = getStore();
   const [elem, school, jar] = await Promise.all([store.listPeriods(), getSchoolSettings(), cookies()]);
@@ -154,8 +164,8 @@ export async function periodPickFor(teacherId: number | null): Promise<PeriodPic
   if (mid.length === 0) return { elem, mid: [], level: "elem" };
   let level: Level | null = null;
   if (teacherId) {
-    const [classes, schedules] = await Promise.all([store.listClasses(), store.listSchedules()]);
-    level = teacherLevel(teacherId, classes, schedules);
+    const [classes, schedules, teachers] = await Promise.all([store.listClasses(), store.listSchedules(), store.listTeachers()]);
+    level = levelOfTeacher(teachers.find((t) => t.id === teacherId), classes, schedules);
   }
   return { elem, mid, level: level ?? parseLevel(jar.get(LEVEL_COOKIE)?.value) ?? "elem" };
 }
