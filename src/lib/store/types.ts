@@ -13,6 +13,12 @@ import type {
   Teacher,
 } from "../types";
 
+/** 교사 학교급·관리자 권한 (migration 006). schoolLevel null = 모름 */
+export interface TeacherExtra {
+  schoolLevel?: "elem" | "mid" | null;
+  isAdmin?: boolean;
+}
+
 export interface Store {
   // 특별실
   listRooms(): Promise<Room[]>;
@@ -22,12 +28,14 @@ export interface Store {
 
   // 교사 (코드는 해시)
   listTeachers(): Promise<Teacher[]>;
-  createTeacher(name: string, codeHash: string): Promise<Teacher>;
-  updateTeacher(id: number, patch: { name?: string; codeHash?: string }): Promise<void>;
+  createTeacher(name: string, codeHash: string, extra?: TeacherExtra): Promise<Teacher>;
+  updateTeacher(id: number, patch: { name?: string; codeHash?: string } & TeacherExtra): Promise<void>;
   deleteTeacher(id: number): Promise<void>;
   /** 교사 이름을 바꾼 뒤, 그 교사 예약의 표시 이름(반·교사)에 들어간 옛 이름을 새 이름으로 바꾼다. 바뀐 예약 수 */
   relabelTeacherReservations(teacherId: number, oldName: string, newName: string): Promise<number>;
   findTeacherByCodeHash(codeHash: string): Promise<Teacher | null>;
+  /** migration 006 (교사 학교급·관리자 권한 칸)을 실행했는지 */
+  hasTeacherExtras(): Promise<boolean>;
 
   // 반
   listClasses(): Promise<SchoolClass[]>;

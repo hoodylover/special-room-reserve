@@ -28,7 +28,9 @@ import {
 import { getStore } from "@/lib/store";
 import { AFTER_GRADE_MAX, AFTER_INSTRUCTOR_MAX, DEFAULT_PERIODS, afterSchoolTarget, isAfterSchool } from "@/lib/store/types";
 import { fromMinutes, isValidDate, isValidTime, toMinutes, todayInSeoul } from "@/lib/time";
-import { ConflictError, DuplicateError, NotFoundError, type Period, type Schedule } from "@/lib/types";
+import { ConflictError, DuplicateError, MissingColumnError, NotFoundError, type Period, type Schedule } from "@/lib/types";
+import { SignupError, approveRequest, rejectRequest, setSignupOpen } from "@/lib/signup";
+import { parseSchoolLevel } from "@/lib/teacherFile";
 import { normalizeClassName, periodsFor, scheduleLevel, type Level } from "@/lib/level";
 
 function back(path: string, notice: string, tone?: "error"): never {
@@ -45,7 +47,17 @@ function fail(path: string, notice: string): never {
 }
 
 async function requireAdmin() {
-  if (!(await currentActor()).isAdmin) redirect("/admin");
+  const actor = await currentActor();
+  if (!actor.isAdmin) redirect("/admin");
+  return actor;
+}
+
+/** 관리자 권한을 받은 교사의 코드·이름·삭제는 최고 관리자만 바꾼다 (서로 막지 못하게) */
+async function guardAdminTeacher(id: number, path = "/admin#teachers") {
+  const actor = await requireAdmin();
+  if (actor.isOwner) return;
+  const t = (await getStore().listTeachers()).find((x) => x.id === id);
+  if (t?.isAdmin) fail(path, "관리자 권한이 있는 선생님은 최고 관리자만 바꿀 수 있어요.");
 }
 
 function lines(raw: FormDataEntryValue | null): string[] {
@@ -57,6 +69,7 @@ function lines(raw: FormDataEntryValue | null): string[] {
 
 function errText(err: unknown) {
   if (err instanceof DuplicateError || err instanceof ConflictError || err instanceof NotFoundError) return err.message;
+  if (err instanceof MissingColumnError || err instanceof SignupError) return err.message;
   console.error(err);
   return "저장하지 못했어요. 잠시 뒤 다시 시도해 주세요.";
 }
@@ -124,12 +137,12 @@ export interface IssuedCodes {
   error?: string;
 }
 
-async function createWithUniqueCode(name: string) {
+async function createWithUniqueCode(name: string, schoolLevel: "elem" | "mid" | null = null) {
   const store = getStore();
   for (let i = 0; i < 5; i++) {
     const code = newTeacherCode();
     try {
-      await store.createTeacher(name, hashCode(code));
+      await store.createTeacher(name, hashCode(code), schoolLevel ? { schoolLevel } : undefined);
       return code;
     } catch (err) {
       if (!(err instanceof DuplicateError)) throw err;
@@ -142,9 +155,10 @@ export async function addTeachers(_prev: IssuedCodes, form: FormData): Promise<I
   if (!(await currentActor()).isAdmin) return { error: "관리자로 들어와 주세요." };
   const names = lines(form.get("names")).map((n) => n.slice(0, 40));
   if (names.length === 0) return { error: "교사 이름을 한 줄에 한 명씩 적어 주세요." };
+  const level = parseSchoolLevel(String(form.get("schoolLevel") ?? ""));
   const issued: { name: string; code: string }[] = [];
   try {
-    for (const name of names) issued.push({ name, code: await createWithUniqueCode(name) });
+    for (const name of names) issued.push({ name, code: await createWithUniqueCode(name, level) });
   } catch (err) {
     return { issued, error: errText(err) };
   }
@@ -153,8 +167,12 @@ export async function addTeachers(_prev: IssuedCodes, form: FormData): Promise<I
 }
 
 export async function reissueCode(_prev: IssuedCodes, form: FormData): Promise<IssuedCodes> {
-  if (!(await currentActor()).isAdmin) return { error: "관리자로 들어와 주세요." };
+  const actor = await currentActor();
+  if (!actor.isAdmin) return { error: "관리자로 들어와 주세요." };
   const id = Number(form.get("id"));
+  if (!actor.isOwner && (await getStore().listTeachers()).find((t) => t.id === id)?.isAdmin) {
+    return { error: "최고 관리자만 바꿀 수 있어요." };
+  }
   const name = String(form.get("name") ?? "");
   const store = getStore();
   for (let i = 0; i < 5; i++) {
@@ -171,8 +189,8 @@ export async function reissueCode(_prev: IssuedCodes, form: FormData): Promise<I
 
 /** 교사 이름 바꾸기. 시간표·지금 전담 수업은 교사 번호로 이어져 바로 바뀌고, 이미 만들어진 예약의 표시 이름도 바꾼다. */
 export async function renameTeacher(form: FormData) {
-  await requireAdmin();
   const id = Number(form.get("id"));
+  await guardAdminTeacher(id);
   const name = String(form.get("name") ?? "").trim().slice(0, 40);
   if (!name) fail("/admin#teachers", "이름을 입력해 주세요.");
   const store = getStore();
@@ -191,9 +209,68 @@ export async function renameTeacher(form: FormData) {
 }
 
 export async function deleteTeacher(form: FormData) {
-  await requireAdmin();
-  await getStore().deleteTeacher(Number(form.get("id")));
+  const id = Number(form.get("id"));
+  await guardAdminTeacher(id);
+  await getStore().deleteTeacher(id);
   back("/admin#teachers", "교사를 삭제했어요.");
+}
+
+/** 교사 학교급 (초등·중등·모름) */
+export async function setTeacherLevel(form: FormData) {
+  await requireAdmin();
+  const id = Number(form.get("id"));
+  const schoolLevel = parseSchoolLevel(String(form.get("schoolLevel") ?? ""));
+  try {
+    await getStore().updateTeacher(id, { schoolLevel });
+  } catch (err) {
+    fail("/admin#teachers", errText(err));
+  }
+  back("/admin#teachers", "학교급을 저장했어요.");
+}
+
+/** 관리자 권한 주기·회수 (최고 관리자만) */
+export async function setTeacherAdmin(form: FormData) {
+  const actor = await requireAdmin();
+  if (!actor.isOwner) fail("/admin#admins", "관리자 권한은 최고 관리자(관리자 코드로 들어온 사람)만 줄 수 있어요.");
+  const id = Number(form.get("id"));
+  const on = form.get("on") === "1";
+  const store = getStore();
+  const t = (await store.listTeachers()).find((x) => x.id === id);
+  if (!t) fail("/admin#admins", "교사를 찾을 수 없어요.");
+  try {
+    await store.updateTeacher(id, { isAdmin: on });
+  } catch (err) {
+    fail("/admin#admins", errText(err));
+  }
+  back("/admin#admins", on ? `${t.name} 선생님께 관리자 권한을 줬어요.` : `${t.name} 선생님의 관리자 권한을 거뒀어요.`);
+}
+
+// ───────────── 가입 신청 ─────────────
+
+export async function saveSignupOpen(form: FormData) {
+  await requireAdmin();
+  const open = form.get("open") === "1";
+  await setSignupOpen(open);
+  back("/admin#signup", open ? "가입 신청을 받아요." : "가입 신청을 닫았어요.");
+}
+
+export async function approveSignup(form: FormData) {
+  await requireAdmin();
+  const name = String(form.get("name") ?? "").trim().slice(0, 40);
+  const level = String(form.get("schoolLevel") ?? "");
+  let saved = "";
+  try {
+    saved = await approveRequest(String(form.get("id") ?? ""), { name, schoolLevel: parseSchoolLevel(level) });
+  } catch (err) {
+    fail("/admin#signup", errText(err));
+  }
+  back("/admin#signup", `${saved} 선생님을 승인했어요. 신청할 때 받은 코드로 바로 들어올 수 있어요.`);
+}
+
+export async function rejectSignup(form: FormData) {
+  await requireAdmin();
+  await rejectRequest(String(form.get("id") ?? ""));
+  back("/admin#signup", "신청을 거절했어요.");
 }
 
 // ───────────── 반 ─────────────

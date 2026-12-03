@@ -70,9 +70,16 @@ export function TeacherAdder() {
           placeholder={"한 줄에 한 명씩\n김민지\n박서준"}
           className="field"
         />
-        <SubmitButton className="btn-primary" pendingText="만드는 중" doneText={null} disabled={pending}>
-          교사 추가하고 코드 만들기
-        </SubmitButton>
+        <div className="flex flex-wrap items-center gap-2">
+          <select name="schoolLevel" defaultValue="" className="field h-10 w-32" aria-label="학교급">
+            <option value="">학교급 모름</option>
+            <option value="elem">모두 초등</option>
+            <option value="mid">모두 중등</option>
+          </select>
+          <SubmitButton className="btn-primary" pendingText="만드는 중" doneText={null} disabled={pending}>
+            교사 추가하고 코드 만들기
+          </SubmitButton>
+        </div>
       </form>
       <IssuedList state={state} />
     </div>
