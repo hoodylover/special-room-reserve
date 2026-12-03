@@ -30,8 +30,11 @@ function empty(key: string, label: string): Bucket {
 }
 
 /** 반 이름 또는 표시 이름("4-1 과학 전담")에서 학년 찾기 */
-export function gradeOf(r: Reservation, classes: SchoolClass[]): { key: string; label: string } {
+export function gradeOf(r: Reservation, classes: SchoolClass[], allMid = false): { key: string; label: string } {
   const name = classes.find((c) => c.id === r.classId)?.name ?? r.roleLabel;
+  // 중등 모드: '중'이 없어도 모든 반이 중학교 (1-1 → 중1)
+  const m1 = allMid ? name.match(/^(\d)\s*[-학]/) : null;
+  if (m1) return { key: `m${m1[1]}`, label: `중${m1[1]}` };
   if (/^중\s*\d|^중등|^m\d/i.test(name)) {
     const g = name.match(/(\d)/)?.[1];
     return g ? { key: `m${g}`, label: `중${g}` } : { key: "m", label: "중등" };
@@ -42,7 +45,7 @@ export function gradeOf(r: Reservation, classes: SchoolClass[]): { key: string; 
   return { key: "zz", label: "교사·기타" };
 }
 
-export function computeStats(list: Reservation[], rooms: Room[], classes: SchoolClass[], from: string, to: string): Stats {
+export function computeStats(list: Reservation[], rooms: Room[], classes: SchoolClass[], from: string, to: string, allMid = false): Stats {
   const total = empty("all", "전체");
   const room = new Map<string, Bucket>(rooms.map((r) => [String(r.id), empty(String(r.id), r.name)]));
   const grade = new Map<string, Bucket>();
@@ -51,7 +54,7 @@ export function computeStats(list: Reservation[], rooms: Room[], classes: School
 
   for (const r of list) {
     if (r.useDate < from || r.useDate > to) continue;
-    const g = gradeOf(r, classes);
+    const g = gradeOf(r, classes, allMid);
     if (!grade.has(g.key)) grade.set(g.key, empty(g.key, g.label));
     const w = String(weekdayOf(r.useDate));
     if (!wd.has(w)) wd.set(w, empty(w, ["", "월", "화", "수", "목", "금", "토", "일"][Number(w)]));

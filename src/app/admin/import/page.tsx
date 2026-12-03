@@ -18,11 +18,11 @@ export default async function ImportPage() {
       store.listPeriods(),
       getSchoolSettings(),
     ]);
-    return { count: schedules.length, rooms: rooms.map((r) => r.name), periods, middle: activeMiddle(school) };
+    return { count: schedules.length, rooms: rooms.map((r) => r.name), periods, middle: activeMiddle(school), mode: school.mode };
   });
   if (!loaded.ok) return <SetupNotice problem={loaded.problem} />;
   if (loaded.data === null) redirect("/admin");
-  const { count, rooms, periods, middle } = loaded.data;
+  const { count, rooms, periods, middle, mode } = loaded.data;
   const both = middle.length > 0;
   const times = (list: typeof periods) => list.map((p) => `${p.no}=${p.startTime}~${p.endTime}`).join(", ");
   const prompt = [
@@ -76,10 +76,16 @@ export default async function ImportPage() {
         <ul className="list-disc space-y-1 pl-5 text-sm text-slate-600">
           <li>한 줄에 한 칸: 요일, 교시, 장소, 반·대상, 교사, 과목·메모</li>
           <li>교실에서 하는 전담 수업은 장소에 <b>교실</b>이라고 적어요. 다른 장소는 특별실로 만들어져요.</li>
-          <li>
-            중학교 반은 <b>중1-1</b>처럼 앞에 &lsquo;중&rsquo;을 붙여요.{" "}
-            {both ? "그 줄의 '3교시'는 중등 시정 시각으로 들어가요." : "관리 → 시정에서 초중등 모드를 켜면 중등 시정 시각으로 들어가요."}
-          </li>
+          {mode === "mid" ? (
+            <li>
+              지금 <b>중등 모드</b>라 반은 <b>1-1</b>처럼 적으면 되고, 교시는 모두 중등 시정 시각으로 들어가요.
+            </li>
+          ) : (
+            <li>
+              중학교 반은 <b>중1-1</b>처럼 앞에 &lsquo;중&rsquo;을 붙여요.{" "}
+              {both ? "그 줄의 '3교시'는 중등 시정 시각으로 들어가요." : "관리 → 시정에서 중등·초중등 모드를 고르면 중등 시정 시각으로 들어가요."}
+            </li>
+          )}
           <li>반 대신 <b>3·4학년</b>, <b>중등</b>처럼 적으면 &lsquo;우선 배정&rsquo; 안내로 들어가요 (예약은 만들지 않아요).</li>
           <li>
             <b>방과후 수업</b>은 반·대상에 <b>방과후</b>, 교시에 <b>15:00~16:20</b>처럼 시각, 교사에 강사 이름, 과목에 프로그램 이름을 적어요. 특별실이면 매주 그 시간이 예약돼요.

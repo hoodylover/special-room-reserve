@@ -7,7 +7,7 @@ import { adminConfigured, currentActor } from "@/lib/auth";
 import { CALENDAR_KIND_LABEL, getCalendar, rangeLabel } from "@/lib/calendar";
 import { CHECK_MODE_LABEL, CHECK_MODES, NO_SHOW_CHOICES, getCheckinSettings, modeOf } from "@/lib/checkin";
 import { todayInSeoul } from "@/lib/time";
-import { SCHOOL_MODE_LABEL, afterSchoolSlots, afterSlotLabel, getSchoolSettings, sharedRooms } from "@/lib/school";
+import { SCHOOL_MODES, SCHOOL_MODE_LABEL, afterSchoolSlots, afterSlotLabel, getSchoolSettings, sharedRooms } from "@/lib/school";
 import { isAfterSchool } from "@/lib/store/types";
 import { load } from "@/lib/store/load";
 import {
@@ -104,7 +104,9 @@ export default async function AdminPage() {
     { ok: periods.length > 0, text: `시정 ${periods.length}교시`, href: "#periods" },
     { ok: schedules.length > 0, text: `시간표 ${schedules.length}칸`, href: "/admin/timetable" },
   ];
-  const periodRows = Array.from({ length: 10 }, (_, i) => periods.find((p) => p.no === i + 1) ?? null);
+  // 중등 모드면 periods 테이블에 중등 시정이 있으므로, 초등 칸에는 보관해 둔 초등 시정을 보여 준다
+  const elemList = school.mode === "mid" ? (school.elemSaved ?? []) : periods;
+  const periodRows = Array.from({ length: 10 }, (_, i) => elemList.find((p) => p.no === i + 1) ?? null);
   // 방과후 시간: 정한 적 없으면 기본값을 첫 줄에 보여 준다
   const afterSlots = afterSchoolSlots(school, periods);
   const afterRows = Array.from({ length: 4 }, (_, i) => afterSlots[i] ?? null);
@@ -212,7 +214,9 @@ export default async function AdminPage() {
             placeholder={"한 줄에 '반 담임' 순서로\n5-1 김민지\n5-2 박서준\n중1-1 이하은"}
             className="field"
           />
-          <p className="text-xs text-slate-500">중학교 반은 <b>중1-1</b>처럼 앞에 &lsquo;중&rsquo;을 붙여요. 초등 1-1과 헷갈리지 않고, 시간표가 중등 시정으로 들어가요.</p>
+          {school.mode === "both" && (
+            <p className="text-xs text-slate-500">중학교 반은 <b>중1-1</b>처럼 앞에 &lsquo;중&rsquo;을 붙여요. 초등 1-1과 헷갈리지 않고, 시간표가 중등 시정으로 들어가요.</p>
+          )}
           <SubmitButton className="btn-primary" pendingText="추가 중" doneText="추가됨">
             반 추가
           </SubmitButton>
@@ -256,19 +260,19 @@ export default async function AdminPage() {
 
       <Card id="periods" title="시정 (교시 시간)" step={4}>
         <p className="text-sm text-slate-600">
-          초중등 통합학교라 초등(40분)과 중등(45분) 시정이 달라요. <b>초중등 모드</b>로 두면 중학교도 같이 써요: 중1-1처럼 &lsquo;중&rsquo;으로 시작하는 반은 중등 시정으로 시간표·예약이 들어가고, &lsquo;지금 전담 수업&rsquo;·기초 시간표에서 초등 | 중등을 바꿔 볼 수 있어요.
+          초등(40분)과 중등(45분) 시정이 달라요. 학교에 맞게 고르세요. <b>초중등 모드</b>면 중1-1처럼 &lsquo;중&rsquo;으로 시작하는 반만 중등 시정을 따르고, &lsquo;지금 전담 수업&rsquo;·기초 시간표에서 초등 | 중등을 바꿔 볼 수 있어요.
         </p>
-        <form action={savePeriods} className="space-y-3">
-          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1" role="radiogroup" aria-label="시정 모드">
-            {(["elem", "both"] as const).map((m) => (
+        <form action={savePeriods} className="group space-y-3">
+          <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1" role="radiogroup" aria-label="시정 모드">
+            {SCHOOL_MODES.map((m) => (
               <label
                 key={m}
                 className="cursor-pointer rounded-lg px-3 py-2 text-center text-sm font-bold text-slate-600 has-[:checked]:bg-white has-[:checked]:text-blue-800 has-[:checked]:shadow-sm"
               >
-                <input type="radio" name="mode" value={m} defaultChecked={school.mode === m} className="sr-only" />
+                <input type="radio" name="mode" value={m} defaultChecked={school.mode === m} className={`sr-only mode-${m}`} />
                 {SCHOOL_MODE_LABEL[m]}
                 <span className="block text-xs font-medium text-slate-500">
-                  {m === "elem" ? "초등 시정만 써요" : "중학교 반은 중등 시정으로"}
+                  {m === "elem" ? "초등학교만" : m === "mid" ? "중학교만 · 모든 반이 중등 시정" : "초·중 함께 · 중1-1 반은 중등 시정"}
                 </span>
               </label>
             ))}
@@ -282,7 +286,7 @@ export default async function AdminPage() {
             </span>
           </label>
           <p className="text-xs text-slate-500">
-            안 쓰는 교시는 비워 두세요. 기초 시간표의 &lsquo;1교시, 2교시&rsquo;는 초등 반이면 초등 시정, 중학교 반(중1-1)이면 중등 시정으로 바뀌어요.
+            안 쓰는 교시는 비워 두세요. 기초 시간표의 &lsquo;1교시, 2교시&rsquo;는 초등 모드면 초등 시정, 중등 모드면 중등 시정, 초중등 모드면 반에 따라(중1-1은 중등) 바뀌어요. 고른 모드에서 쓰지 않는 쪽 시정은 흐리게 보여요.
           </p>
           <div className="flex flex-wrap gap-2">
             <SubmitButton className="btn-primary">시정 저장</SubmitButton>

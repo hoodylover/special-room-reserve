@@ -21,9 +21,9 @@ import {
   afterSchoolSlots,
   activeMiddle,
   getSchoolSettings,
+  parseMode,
   periodsFromForm,
   saveSchoolSettings,
-  type SchoolMode,
 } from "@/lib/school";
 import { getStore } from "@/lib/store";
 import { AFTER_GRADE_MAX, AFTER_INSTRUCTOR_MAX, DEFAULT_PERIODS, afterSchoolTarget, isAfterSchool } from "@/lib/store/types";
@@ -250,46 +250,66 @@ export async function deleteClass(form: FormData) {
 
 // ───────────── 교시 ─────────────
 
-/** 시정 저장: 초등/중등 교시 시간 + 초등·초중등 모드. preset 버튼이면 그 쪽을 기본값으로 채운다. */
+/**
+ * 시정 저장: 초등/중등 교시 시간 + 모드(초등·중등·초중등). preset 버튼이면 그 쪽을 기본값으로 채운다.
+ * periods 테이블에는 이 학교의 '기본 시정'을 둔다: 초등·초중등 모드면 초등 시정, 중등 모드면 중등 시정.
+ */
 export async function savePeriods(form: FormData) {
   await requireAdmin();
   const preset = String(form.get("preset") ?? "");
-  const mode: SchoolMode = form.get("mode") === "both" ? "both" : "elem";
+  const mode = parseMode(form.get("mode"));
   const elem = periodsFromForm(form);
   const middle = periodsFromForm(form, "m");
+  const store = getStore();
   if (preset === "elem") {
-    await getStore().savePeriods(DEFAULT_PERIODS);
-    await saveSchoolSettings({ mode });
+    if (mode === "mid") await saveSchoolSettings({ mode, elemSaved: DEFAULT_PERIODS });
+    else {
+      await store.savePeriods(DEFAULT_PERIODS);
+      await saveSchoolSettings({ mode });
+    }
     back("/admin#periods", "초등 시정을 40분 기본값으로 채웠어요. 우리 학교 시각에 맞게 고쳐 주세요.");
   }
   if (preset === "middle") {
+    if (mode === "mid") await store.savePeriods(DEFAULT_MIDDLE_PERIODS);
     await saveSchoolSettings({ mode, middle: DEFAULT_MIDDLE_PERIODS });
     back("/admin#periods", "중등 시정을 45분 기본값으로 채웠어요. 우리 학교 시각에 맞게 고쳐 주세요.");
   }
-  if (elem.bad.length) fail("/admin#periods", `초등 ${elem.bad[0]}교시 시각을 확인해 주세요.`);
-  if (middle.bad.length) fail("/admin#periods", `중등 ${middle.bad[0]}교시 시각을 확인해 주세요.`);
-  const store = getStore();
+  if (mode !== "mid" && elem.bad.length) fail("/admin#periods", `초등 ${elem.bad[0]}교시 시각을 확인해 주세요.`);
+  if (mode !== "elem" && middle.bad.length) fail("/admin#periods", `중등 ${middle.bad[0]}교시 시각을 확인해 주세요.`);
   const [oldPeriods, cur] = await Promise.all([store.listPeriods(), getSchoolSettings()]);
+  // 이 모드의 기본 시정 (periods 테이블에 들어갈 것)
+  const main = mode === "mid" ? middle.periods : elem.periods;
+  // 중등 → 초중등: 반 이름에 '중'이 없으면 어느 학교급인지 몰라 넣어 둔 수업을 옮기지 않는다.
+  // 초등·초중등 → 중등, 중등 → 초등은 1교시는 1교시로 (예전 기본 시정 → 새 기본 시정) 옮긴다.
+  const switched = cur.mode === "mid" && mode === "both";
   // 방과후 1부·2부도 마지막 교시 끝이 움직인 만큼 같이 민다 (수업 길이는 그대로)
   const lastOld = oldPeriods.at(-1)?.endTime;
-  const lastNew = elem.periods.at(-1)?.endTime;
-  const follow = Boolean(form.get("follow"));
+  const lastNew = main.at(-1)?.endTime;
+  const follow = Boolean(form.get("follow")) && !switched;
   const delta = lastOld && lastNew ? toMinutes(lastNew) - toMinutes(lastOld) : 0;
   const after =
     follow && delta !== 0
       ? afterSchoolSlots(cur, oldPeriods).map((p) => ({ ...p, startTime: addMinutes(p.startTime, delta), endTime: addMinutes(p.endTime, delta) }))
       : cur.after;
-  await store.savePeriods(elem.periods);
-  await saveSchoolSettings({ mode, middle: middle.periods, after });
+  await store.savePeriods(main);
+  await saveSchoolSettings({
+    mode,
+    middle: middle.periods.length || mode === "mid" ? middle.periods : cur.middle,
+    after,
+    // 중등 모드에서는 초등 시정을 따로 보관 (다시 바꾸면 되살림)
+    elemSaved: mode === "mid" ? (elem.periods.length ? elem.periods : cur.mode === "mid" ? cur.elemSaved : oldPeriods) : null,
+  });
   let note = "";
+  if (switched) note += " 중학교 반은 중1-1처럼 이름 앞에 '중'을 붙여야 중등 시정을 따라요. 이미 넣은 시간표 시각은 그대로예요.";
+  else if (mode === "mid" && cur.mode !== "mid") note += " 이제 반 이름에 '중'이 없어도 모든 반이 중등 시정을 따라요.";
   if (follow) {
     const classes = await store.listClasses();
-    // 초등 시정은 초등 반(과 방과후)만, 중등 시정은 중학교 반만 따라 옮긴다
+    // 초중등 모드: 초등 시정은 초등 반(과 방과후)만, 중등 시정은 중학교 반만 따라 옮긴다
     const isMid = (s: Schedule) => !isAfterSchool(s) && scheduleLevel(s, classes) === "mid";
     const midOn = cur.mode === "both" && mode === "both";
     const r = await moveToNewPeriods(
       [...oldPeriods, ...afterSchoolSlots(cur, oldPeriods)],
-      [...elem.periods, ...afterSchoolSlots({ ...cur, after }, elem.periods)],
+      [...main, ...afterSchoolSlots({ ...cur, after }, main)],
       oldPeriods.length,
       (s) => !(midOn && isMid(s)),
     );
