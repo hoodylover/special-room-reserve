@@ -2,10 +2,11 @@
 
 import { SubmitButton } from "@/components/SubmitButton";
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 import { joinWaitlist, saveReservation, type FormState } from "@/app/actions";
 import { PURPOSE_MAX } from "@/lib/validation";
-import type { Room } from "@/lib/types";
+import { LEVEL_COOKIE, LEVEL_LABEL, type Level } from "@/lib/level";
+import type { Period, Room } from "@/lib/types";
 
 export interface FormDefaults {
   id?: number;
@@ -55,6 +56,112 @@ function Field({
   );
 }
 
+/** 교시로 고르기 (초중등 모드면 초등/중등 시정 바꿔 보기) */
+export interface FormPeriodPick {
+  elem: Period[];
+  mid: Period[];
+  level: Level;
+}
+
+/**
+ * 교시 칸을 누르면 시작·종료 시각을 채운다. 여러 칸을 누르면 처음~끝 (예: 3·4교시 → 3교시 시작~4교시 끝).
+ * 시각 칸에 직접 적어도 된다.
+ */
+function PeriodChips({
+  pick,
+  start,
+  end,
+  initial,
+}: {
+  pick: FormPeriodPick;
+  initial: { start: string; end: string };
+  start: React.RefObject<HTMLInputElement | null>;
+  end: React.RefObject<HTMLInputElement | null>;
+}) {
+  const both = pick.mid.length > 0;
+  // 처음 그릴 때 시각이 교시와 딱 맞으면 그 칸을 눌린 것으로 (고치기 화면)
+  const match = (list: Period[]) => {
+    const a = list.findIndex((p) => p.startTime === initial.start);
+    const b = list.findIndex((p) => p.endTime === initial.end);
+    return a >= 0 && b >= a ? list.slice(a, b + 1).map((p) => p.no) : [];
+  };
+  const first: Level = !both ? "elem" : match(pick[pick.level]).length ? pick.level : match(pick.mid).length ? "mid" : match(pick.elem).length ? "elem" : pick.level;
+  const [level, setLevel] = useState<Level>(first);
+  const list = level === "mid" ? pick.mid : pick.elem;
+  const [picked, setPicked] = useState<number[]>(() => match(first === "mid" ? pick.mid : pick.elem));
+  if (list.length === 0) return null;
+
+  const apply = (nos: number[]) => {
+    setPicked(nos);
+    const chosen = list.filter((p) => nos.includes(p.no));
+    if (chosen.length === 0 || !start.current || !end.current) return;
+    start.current.value = chosen[0].startTime;
+    end.current.value = chosen.at(-1)!.endTime;
+  };
+  const toggle = (no: number) => {
+    if (picked.includes(no)) return apply(picked.filter((n) => n !== no));
+    // 떨어진 칸을 누르면 사이 교시까지 같이 (2교시, 4교시 → 2~4교시)
+    const all = [...picked, no];
+    const lo = Math.min(...all);
+    const hi = Math.max(...all);
+    apply(list.filter((p) => p.no >= lo && p.no <= hi).map((p) => p.no));
+  };
+  const switchLevel = (lv: Level) => {
+    setLevel(lv);
+    setPicked([]);
+    try {
+      document.cookie = `${LEVEL_COOKIE}=${lv}; path=/; max-age=31536000; samesite=lax`;
+    } catch {}
+  };
+  const mid = level === "mid";
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-semibold text-slate-700">교시로 고르기</p>
+        {both && (
+          <div className="grid grid-cols-2 gap-0.5 rounded-lg bg-slate-100 p-0.5 text-xs font-bold" role="radiogroup" aria-label="시정">
+            {(["elem", "mid"] as const).map((lv) => (
+              <button
+                key={lv}
+                type="button"
+                role="radio"
+                aria-checked={lv === level}
+                onClick={() => switchLevel(lv)}
+                className={`rounded-md px-2.5 py-1 ${lv === level ? (lv === "mid" ? "bg-indigo-700 text-white" : "bg-white text-slate-900 shadow-sm") : "text-slate-500"}`}
+              >
+                {LEVEL_LABEL[lv]}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {list.map((p) => {
+          const on = picked.includes(p.no);
+          return (
+            <button
+              key={p.no}
+              type="button"
+              aria-pressed={on}
+              onClick={() => toggle(p.no)}
+              className={`flex min-w-14 flex-col items-center rounded-lg px-2 py-1 text-sm font-bold ring-1 ${
+                on ? (mid ? "bg-indigo-700 text-white ring-indigo-700" : "bg-blue-700 text-white ring-blue-700") : "ring-slate-200 hover:bg-slate-50"
+              }`}
+            >
+              {p.no}교시
+              <span className={`text-[10px] font-medium tabular-nums ${on ? "text-white/75" : "text-slate-400"}`}>{p.startTime}</span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="text-xs text-slate-500">
+        여러 칸을 누르면 처음~끝으로 채워요.{both ? " 중학교 수업은 '중등'을 눌러 중등 시정으로 고르세요." : ""}
+      </p>
+    </div>
+  );
+}
+
 /** 학사일정 (화면 안내용) */
 export interface FormCalendarEvent {
   from: string;
@@ -70,6 +177,7 @@ export function ReservationForm({
   events = [],
   termEnd = null,
   isAdmin = false,
+  periodPick,
 }: {
   rooms: Room[];
   defaults: FormDefaults;
@@ -77,7 +185,10 @@ export function ReservationForm({
   events?: FormCalendarEvent[];
   termEnd?: string | null;
   isAdmin?: boolean;
+  periodPick?: FormPeriodPick;
 }) {
+  const startRef = useRef<HTMLInputElement>(null);
+  const endRef = useRef<HTMLInputElement>(null);
   const [state, formAction] = useActionState<FormState, FormData>(saveReservation, { errors: {} });
   const v: FormDefaults & { repeat?: string; repeatUntil?: string } = { ...defaults, ...(state.values ?? {}) };
   const [date, setDate] = useState(v.useDate);
@@ -145,9 +256,12 @@ export function ReservationForm({
         </p>
       ))}
 
+      {periodPick && <PeriodChips key={key} pick={periodPick} start={startRef} end={endRef} initial={{ start: v.startTime, end: v.endTime }} />}
+
       <div className="grid grid-cols-2 gap-3">
         <Field label="시작 시각" htmlFor="startTime" error={e.form && e.startTime === e.form ? undefined : e.startTime}>
           <input
+            ref={startRef}
             id="startTime"
             name="startTime"
             type="time"
@@ -159,6 +273,7 @@ export function ReservationForm({
         </Field>
         <Field label="종료 시각" htmlFor="endTime" error={e.endTime}>
           <input
+            ref={endRef}
             id="endTime"
             name="endTime"
             type="time"

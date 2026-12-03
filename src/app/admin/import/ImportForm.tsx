@@ -28,7 +28,9 @@ function Problems({ list }: { list: string[] }) {
   );
 }
 
-export function ImportForm({ hasSchedules }: { hasSchedules: boolean }) {
+const LEVEL_TEXT = { all: "초·중 섞여 있음", elem: "초등학교 시간표", mid: "중학교 시간표" } as const;
+
+export function ImportForm({ hasSchedules, both = false }: { hasSchedules: boolean; both?: boolean }) {
   const [state, action, pending] = useActionState<ImportState, FormData>(importTimetable, {});
 
   if (state.done) {
@@ -76,7 +78,10 @@ export function ImportForm({ hasSchedules }: { hasSchedules: boolean }) {
     return (
       <div className="space-y-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
         <h2 className="text-lg font-bold">이렇게 넣을게요</h2>
-        <p className="text-sm text-slate-600">{p.fileName}</p>
+        <p className="text-sm text-slate-600">
+          {p.fileName}
+          {both && p.level && <span className="ml-2 rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-bold text-indigo-800">{LEVEL_TEXT[p.level]}</span>}
+        </p>
         <ul className="grid grid-cols-2 gap-2 text-center text-sm sm:grid-cols-4">
           <li className="rounded-xl bg-blue-50 p-2 ring-1 ring-blue-200">
             <b className="block text-xl">{p.lessons}</b>특별실 수업
@@ -126,13 +131,19 @@ export function ImportForm({ hasSchedules }: { hasSchedules: boolean }) {
         )}
         {p.replace && hasSchedules && (
           <p className="rounded-xl bg-rose-50 p-3 text-sm font-semibold text-rose-800 ring-1 ring-rose-200">
-            지금 있는 기초 시간표는 모두 지우고 이 파일 내용으로 바꿔요. (이미 쓴 예약 기록은 남아요)
+            {p.level === "mid"
+              ? "지금 있는 중학교 시간표만 지우고 이 파일 내용으로 바꿔요. 초등 시간표는 그대로예요."
+              : p.level === "elem"
+                ? "지금 있는 초등 시간표만 지우고 이 파일 내용으로 바꿔요. 중학교 시간표는 그대로예요."
+                : "지금 있는 기초 시간표는 모두 지우고 이 파일 내용으로 바꿔요."}{" "}
+            (이미 쓴 예약 기록은 남아요)
           </p>
         )}
         <form action={action} className="flex flex-wrap gap-2">
           <input type="hidden" name="step" value="apply" />
           <input type="hidden" name="raw" value={p.raw} />
           <input type="hidden" name="replace" value={p.replace ? "1" : "0"} />
+          <input type="hidden" name="level" value={p.level ?? "all"} />
           <SubmitButton className="btn-primary" pendingText="넣는 중" doneText={null} disabled={pending || p.count === 0}>
             {`${p.count}칸 넣기`}
           </SubmitButton>
@@ -163,11 +174,32 @@ export function ImportForm({ hasSchedules }: { hasSchedules: boolean }) {
           className="field mt-2 font-mono text-xs"
         />
       </details>
+      {both && (
+        <fieldset className="space-y-1.5">
+          <legend className="text-sm font-semibold">이 파일은</legend>
+          <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1 text-sm">
+            {(["elem", "mid", "all"] as const).map((lv) => (
+              <label
+                key={lv}
+                className="cursor-pointer rounded-lg px-2 py-2 text-center font-bold text-slate-600 has-[:checked]:bg-white has-[:checked]:text-blue-800 has-[:checked]:shadow-sm"
+              >
+                <input type="radio" name="level" value={lv} defaultChecked={lv === "all"} className="sr-only" />
+                {LEVEL_TEXT[lv]}
+              </label>
+            ))}
+          </div>
+          <p className="text-xs text-slate-500">
+            중학교 시간표를 고르면 &lsquo;1-1&rsquo;도 중1-1로, 교시는 중등 시정으로 넣고, 새로 넣기를 해도 초등 시간표는 지우지 않아요. 섞여 있으면 중학교 반에 &lsquo;중&rsquo;을 붙여 주세요.
+          </p>
+        </fieldset>
+      )}
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" name="replace" defaultChecked className="mt-1" />
         <span>
           <b>지금 기초 시간표를 지우고 새로 넣기</b>
-          <span className="block text-slate-500">끄면 지금 시간표는 두고 파일 내용만 더해요.</span>
+          <span className="block text-slate-500">
+            끄면 지금 시간표는 두고 파일 내용만 더해요.{both ? " 초등·중학교 파일을 따로 올릴 때는 고른 학교급 시간표만 지워요." : ""}
+          </span>
         </span>
       </label>
       {state.error && <p className="text-sm font-medium text-rose-600">{state.error}</p>}

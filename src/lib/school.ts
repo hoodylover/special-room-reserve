@@ -1,4 +1,6 @@
 import "server-only";
+import { cookies } from "next/headers";
+import { LEVEL_COOKIE, parseLevel, teacherLevel, type Level } from "./level";
 import { getStore } from "./store";
 import { isValidTime } from "./time";
 import type { Period, Room } from "./types";
@@ -11,7 +13,7 @@ import type { Period, Room } from "./types";
  * - after: 방과후 시간 (1부, 2부 …). 정한 적 없으면 마지막 교시 10분 뒤부터 16:00까지 한 칸.
  */
 export type SchoolMode = "elem" | "both";
-export const SCHOOL_MODE_LABEL: Record<SchoolMode, string> = { elem: "초등 모드", both: "초중등 모드" };
+export const SCHOOL_MODE_LABEL: Record<SchoolMode, string> = { elem: "초등 모드", both: "초중등 모드 (학교 전체)" };
 
 export interface SchoolSettings {
   mode: SchoolMode;
@@ -73,6 +75,14 @@ export async function saveSchoolSettings(patch: Partial<SchoolSettings>) {
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const hhmm = (n: number) => `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
 
+/**
+ * 중학교 반에 쓸 중등 시정. 초중등 모드일 때만 쓰고, 초등 모드면 빈 목록(= 모두 초등 시정).
+ * 중1-1처럼 '중'으로 시작하는 반의 '3교시'는 이 시정으로 바뀐다. (lib/level.ts periodsFor)
+ */
+export function activeMiddle(s: SchoolSettings): Period[] {
+  return s.mode === "both" ? s.middle : [];
+}
+
 /** 방과후 시간 이름: 한 칸이면 "방과후", 여러 칸이면 "방과후 1부", "방과후 2부" … */
 export function afterSlotLabel(no: number, count: number): string {
   return count > 1 ? `방과후 ${no}부` : "방과후";
@@ -127,4 +137,25 @@ export function periodsFromForm(form: FormData, prefix = "", max = 10): { period
     periods.push({ no, label: `${no}교시`, startTime: s, endTime: e });
   }
   return { periods, bad };
+}
+
+/** 예약 폼의 '교시로 고르기' 칸: 초등 시정, (초중등 모드면) 중등 시정, 먼저 보여 줄 학교급 */
+export interface PeriodPick {
+  elem: Period[];
+  mid: Period[];
+  level: Level;
+}
+
+/** 먼저 보여 줄 학교급: 그 선생님이 중학교 반 담임·교과면 중등, 아니면 이 기기에서 마지막에 고른 학교급 */
+export async function periodPickFor(teacherId: number | null): Promise<PeriodPick> {
+  const store = getStore();
+  const [elem, school, jar] = await Promise.all([store.listPeriods(), getSchoolSettings(), cookies()]);
+  const mid = activeMiddle(school);
+  if (mid.length === 0) return { elem, mid: [], level: "elem" };
+  let level: Level | null = null;
+  if (teacherId) {
+    const [classes, schedules] = await Promise.all([store.listClasses(), store.listSchedules()]);
+    level = teacherLevel(teacherId, classes, schedules);
+  }
+  return { elem, mid, level: level ?? parseLevel(jar.get(LEVEL_COOKIE)?.value) ?? "elem" };
 }

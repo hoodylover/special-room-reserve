@@ -4,6 +4,7 @@ import { ReservationForm } from "@/components/ReservationForm";
 import { SetupNotice } from "@/components/SetupNotice";
 import { canManage, currentActor } from "@/lib/auth";
 import { getCalendar } from "@/lib/calendar";
+import { periodPickFor } from "@/lib/school";
 import { load } from "@/lib/store/load";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +17,7 @@ export default async function EditReservationPage({ params }: { params: Promise<
   if (!loaded.ok) return <SetupNotice problem={loaded.problem} />;
   const [rooms, r, actor, calendar] = loaded.data;
   if (!r) notFound();
+  const pick = await periodPickFor(r.teacherId ?? actor.teacher?.id ?? null);
 
   return (
     <main className="space-y-4">
@@ -26,6 +28,7 @@ export default async function EditReservationPage({ params }: { params: Promise<
           cancelHref={`/?date=${r.useDate}`}
           events={calendar.events}
           isAdmin={actor.isAdmin}
+          periodPick={pick}
           defaults={{
             id: r.id,
             roomId: String(r.roomId),

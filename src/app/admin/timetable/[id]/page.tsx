@@ -3,7 +3,8 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { SetupNotice } from "@/components/SetupNotice";
 import { currentActor } from "@/lib/auth";
-import { afterSchoolSlots, getSchoolSettings } from "@/lib/school";
+import { activeMiddle, afterSchoolSlots, getSchoolSettings } from "@/lib/school";
+import { periodsFor, scheduleLevel } from "@/lib/level";
 import { load } from "@/lib/store/load";
 import { AFTER_GRADE_MAX, AFTER_INSTRUCTOR_MAX, afterSchoolGrade, afterSchoolInstructor, isAfterSchool } from "@/lib/store/types";
 import { deleteSchedule, updateSchedule } from "../../actions";
@@ -37,7 +38,10 @@ export default async function EditSchedulePage({
   const s = schedules.find((x) => x.id === Number(id));
   if (!s) notFound();
   const back = sp.back?.startsWith("/admin") ? sp.back : "/admin/timetable";
-  const period = periods.find((p) => p.startTime === s.startTime && p.endTime === s.endTime);
+  // 중학교 반(중1-1) 칸은 중등 시정으로 고른다
+  const mid = activeMiddle(school).length > 0 && scheduleLevel(s, classes) === "mid";
+  const own = periodsFor(mid ? "mid" : "elem", periods, activeMiddle(school));
+  const period = own.find((p) => p.startTime === s.startTime && p.endTime === s.endTime);
   const afterSlots = afterSchoolSlots(school, periods);
   const afterSlot = afterSlots.find((p) => p.startTime === s.startTime && p.endTime === s.endTime);
   const after = isAfterSchool(s);
@@ -54,6 +58,7 @@ export default async function EditSchedulePage({
       <form action={updateSchedule} className="space-y-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
         <input type="hidden" name="id" value={s.id} />
         <input type="hidden" name="returnTo" value={back} />
+        {mid && <input type="hidden" name="level" value="mid" />}
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="space-y-1 text-sm font-semibold">
             요일
@@ -69,8 +74,8 @@ export default async function EditSchedulePage({
             {after ? "방과후 시간" : "교시"}
             <select name="period" defaultValue={after ? (afterSlot ? `a${afterSlot.no}` : "") : (period?.no ?? "")} className="field">
               <option value="">아래 시각 그대로</option>
-              <optgroup label="정규 교시">
-                {periods.map((p) => (
+              <optgroup label={mid ? "중등 교시" : "정규 교시"}>
+                {own.map((p) => (
                   <option key={p.no} value={p.no}>
                     {p.label} ({p.startTime}–{p.endTime})
                   </option>

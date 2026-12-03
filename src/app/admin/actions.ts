@@ -19,6 +19,7 @@ import {
   DEFAULT_MIDDLE_PERIODS,
   SCHOOL_MODE_LABEL,
   afterSchoolSlots,
+  activeMiddle,
   getSchoolSettings,
   periodsFromForm,
   saveSchoolSettings,
@@ -27,7 +28,8 @@ import {
 import { getStore } from "@/lib/store";
 import { AFTER_GRADE_MAX, AFTER_INSTRUCTOR_MAX, DEFAULT_PERIODS, afterSchoolTarget, isAfterSchool } from "@/lib/store/types";
 import { fromMinutes, isValidDate, isValidTime, toMinutes, todayInSeoul } from "@/lib/time";
-import { ConflictError, DuplicateError, NotFoundError, type Period } from "@/lib/types";
+import { ConflictError, DuplicateError, NotFoundError, type Period, type Schedule } from "@/lib/types";
+import { normalizeClassName, periodsFor, scheduleLevel, type Level } from "@/lib/level";
 
 function back(path: string, notice: string, tone?: "error"): never {
   const url = new URL(path, "http://x");
@@ -204,7 +206,11 @@ export async function addClasses(form: FormData) {
   let added = 0;
   const unknown: string[] = [];
   for (const line of String(form.get("lines") ?? "").split("\n").map((s) => s.trim()).filter(Boolean)) {
-    const [name, ...rest] = line.split(/\s+/);
+    // "중 1-1 이하은"처럼 띄어 써도 중1-1로
+    const parts = line.split(/\s+/);
+    if (parts[0] === "중" && parts.length > 1) parts.splice(0, 2, `중${parts[1]}`);
+    const [raw, ...rest] = parts;
+    const name = normalizeClassName(raw) ?? raw;
     const tName = rest.join(" ");
     const teacher = tName ? teachers.find((t) => t.name === tName || t.name.includes(tName)) : undefined;
     if (tName && !teacher) unknown.push(tName);
@@ -277,13 +283,21 @@ export async function savePeriods(form: FormData) {
   await saveSchoolSettings({ mode, middle: middle.periods, after });
   let note = "";
   if (follow) {
+    const classes = await store.listClasses();
+    // 초등 시정은 초등 반(과 방과후)만, 중등 시정은 중학교 반만 따라 옮긴다
+    const isMid = (s: Schedule) => !isAfterSchool(s) && scheduleLevel(s, classes) === "mid";
+    const midOn = cur.mode === "both" && mode === "both";
     const r = await moveToNewPeriods(
       [...oldPeriods, ...afterSchoolSlots(cur, oldPeriods)],
       [...elem.periods, ...afterSchoolSlots({ ...cur, after }, elem.periods)],
       oldPeriods.length,
+      (s) => !(midOn && isMid(s)),
     );
-    if (r.moved) note += ` 시간표·방과후 ${r.moved}칸도 새 시각으로 옮겼어요.`;
-    if (r.stuck.length) note += ` 겹쳐서 못 옮긴 칸: ${r.stuck.slice(0, 5).join(", ")}${r.stuck.length > 5 ? " 외" : ""}`;
+    const m = midOn ? await moveToNewPeriods(cur.middle, middle.periods, cur.middle.length, isMid) : { moved: 0, stuck: [] };
+    const moved = r.moved + m.moved;
+    const stuck = [...r.stuck, ...m.stuck];
+    if (moved) note += ` 시간표·방과후 ${moved}칸도 새 시각으로 옮겼어요.`;
+    if (stuck.length) note += ` 겹쳐서 못 옮긴 칸: ${stuck.slice(0, 5).join(", ")}${stuck.length > 5 ? " 외" : ""}`;
   }
   back("/admin#periods", `시정을 저장했어요. 지금은 ${SCHOOL_MODE_LABEL[mode]}예요.` + note);
 }
@@ -295,7 +309,7 @@ const addMinutes = (t: string, d: number) => fromMinutes(Math.max(0, Math.min(23
  * 시작이 예전 어떤 칸의 시작과, 끝이 예전 어떤 칸의 끝과 똑같은 칸만 옮긴다 (5~6교시 → 새 5교시 시작~새 6교시 끝).
  * oldList/newList는 같은 순서(1교시…, 방과후 1부…)로 짝지어진 칸이다. 정규 교시 수가 다르면 방과후 칸은 뒤에서부터 짝짓는다.
  */
-async function moveToNewPeriods(oldList: Period[], newList: Period[], oldRegular: number) {
+async function moveToNewPeriods(oldList: Period[], newList: Period[], oldRegular: number, only: (s: Schedule) => boolean = () => true) {
   const starts = new Map<string, string>();
   const ends = new Map<string, string>();
   const newRegular = newList.length - (oldList.length - oldRegular);
@@ -309,6 +323,7 @@ async function moveToNewPeriods(oldList: Period[], newList: Period[], oldRegular
   const store = getStore();
   const today = todayInSeoul();
   const todo = (await store.listSchedules()).filter((s) => {
+    if (!only(s)) return false;
     const ns = starts.get(s.startTime);
     const ne = ends.get(s.endTime);
     return ns && ne && ns < ne && (ns !== s.startTime || ne !== s.endTime);
@@ -411,6 +426,19 @@ function scheduleFields(form: FormData) {
   };
 }
 
+/**
+ * 이 칸에 쓸 시정: 중학교 반(중1-1)이거나 대상에 '중'이 있으면 중등 시정, 아니면 초등 시정.
+ * 반도 대상도 학교급을 모르면 폼의 level(보던 화면)을 따른다.
+ */
+async function periodsForFields(f: { classId: number | null; target: string }, form: FormData): Promise<Period[]> {
+  const store = getStore();
+  const [periods, school, classes] = await Promise.all([store.listPeriods(), getSchoolSettings(), store.listClasses()]);
+  const middle = activeMiddle(school);
+  let level: Level = scheduleLevel(f, classes);
+  if (!f.classId && level === "elem" && form.get("level") === "mid") level = "mid";
+  return periodsFor(level, periods, middle);
+}
+
 function safeReturn(raw: FormDataEntryValue | null, fallback: string) {
   const ret = String(raw ?? "");
   return ret.startsWith("/admin") ? ret : fallback;
@@ -426,7 +454,7 @@ export async function addSchedule(form: FormData) {
   if (weekdays.length === 0 || periodNos.length === 0) fail(path, "요일과 교시를 하나 이상 골라 주세요.");
 
   const store = getStore();
-  const periods = await store.listPeriods();
+  const periods = await periodsForFields(f, form);
   let added = 0;
   const clashes: string[] = [];
   for (const wd of weekdays) {
@@ -586,7 +614,7 @@ export async function updateSchedule(form: FormData) {
   const periodNo = Number(periodRaw);
   const store = getStore();
   if (periodNo) {
-    const p = (await store.listPeriods()).find((x) => x.no === periodNo);
+    const p = (await periodsForFields(f, form)).find((x) => x.no === periodNo);
     if (p) {
       startTime = p.startTime;
       endTime = p.endTime;
