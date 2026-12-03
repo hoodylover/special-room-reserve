@@ -416,6 +416,8 @@ function NowLessons({
     );
   }
   if (!period) return empty("지금은 정규 수업 시간이 아니에요.");
+  // 5·6교시처럼 정규 교시에 하는 방과후
+  const afterIn = schedules.filter((s) => isAfterSchool(s) && overlaps(s.startTime, s.endTime, period.startTime, period.endTime));
   const lessons = schedules
     .filter((s) => s.classId && !isAfterSchool(s) && overlaps(s.startTime, s.endTime, period.startTime, period.endTime))
     .sort((a, b) => nameOf(classes, a.classId).localeCompare(nameOf(classes, b.classId), "ko", { numeric: true }));
@@ -429,10 +431,22 @@ function NowLessons({
         </span>
         {lessons.length > 0 && <span className="ml-1 rounded-full bg-blue-900 px-2 py-0.5 text-xs text-white">{lessons.length}반</span>}
       </p>
-      {lessons.length === 0 ? (
+      {lessons.length === 0 && afterIn.length === 0 ? (
         <p className="text-sm text-slate-500">이 시간에는 전담 수업이 없어요.</p>
       ) : (
         <FitGrid minW={130} minH={34} phoneH={50} aspect={3.6} maxCols={4} gap={6} className="flex-1">
+          {afterIn.map((s) => (
+            <div key={s.id} className="fit-row flex items-center gap-2 overflow-hidden rounded-xl bg-orange-50 px-1.5 ring-1 ring-orange-200">
+              <span className="shrink-0 rounded-lg bg-orange-500 px-1.5 py-1 text-xs font-black leading-none text-white">방과후</span>
+              <span className="min-w-0 flex-1">
+                <b className="t-keep block truncate text-orange-950">{s.note || "방과후 수업"}</b>
+                <span className="t-sub block truncate text-slate-500">
+                  {s.roomId ? "📍" : "🏫"} {s.roomId ? nameOf(rooms, s.roomId) : s.place || "교실"}
+                  {afterSchoolWho(s.target) && ` · ${afterSchoolWho(s.target)}`}
+                </span>
+              </span>
+            </div>
+          ))}
           {lessons.map((s) => {
             const cls = nameOf(classes, s.classId);
             const subject = s.note || (s.teacherId ? "전담" : "담임 수업");

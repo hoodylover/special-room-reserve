@@ -14,6 +14,7 @@ import { randomUUID } from "crypto";
 import { LABEL_MAX, getCalendar, saveCalendar, type CalendarKind } from "@/lib/calendar";
 import { CHECK_MODES, clampNoShow, clampWait, saveCheckinSettings, type CheckMode } from "@/lib/checkin";
 import { forgetScheduled } from "@/lib/schedule";
+import { chipRange, timeChips } from "@/lib/afterSchool";
 import {
   DEFAULT_MIDDLE_PERIODS,
   SCHOOL_MODE_LABEL,
@@ -25,8 +26,8 @@ import {
 } from "@/lib/school";
 import { getStore } from "@/lib/store";
 import { AFTER_GRADE_MAX, AFTER_INSTRUCTOR_MAX, DEFAULT_PERIODS, afterSchoolTarget, isAfterSchool } from "@/lib/store/types";
-import { isValidDate, isValidTime, todayInSeoul } from "@/lib/time";
-import { ConflictError, DuplicateError, NotFoundError } from "@/lib/types";
+import { fromMinutes, isValidDate, isValidTime, toMinutes, todayInSeoul } from "@/lib/time";
+import { ConflictError, DuplicateError, NotFoundError, type Period } from "@/lib/types";
 
 function back(path: string, notice: string, tone?: "error"): never {
   const url = new URL(path, "http://x");
@@ -261,9 +262,78 @@ export async function savePeriods(form: FormData) {
   }
   if (elem.bad.length) fail("/admin#periods", `초등 ${elem.bad[0]}교시 시각을 확인해 주세요.`);
   if (middle.bad.length) fail("/admin#periods", `중등 ${middle.bad[0]}교시 시각을 확인해 주세요.`);
-  await getStore().savePeriods(elem.periods);
-  await saveSchoolSettings({ mode, middle: middle.periods });
-  back("/admin#periods", `시정을 저장했어요. 지금은 ${SCHOOL_MODE_LABEL[mode]}예요.`);
+  const store = getStore();
+  const [oldPeriods, cur] = await Promise.all([store.listPeriods(), getSchoolSettings()]);
+  // 방과후 1부·2부도 마지막 교시 끝이 움직인 만큼 같이 민다 (수업 길이는 그대로)
+  const lastOld = oldPeriods.at(-1)?.endTime;
+  const lastNew = elem.periods.at(-1)?.endTime;
+  const follow = Boolean(form.get("follow"));
+  const delta = lastOld && lastNew ? toMinutes(lastNew) - toMinutes(lastOld) : 0;
+  const after =
+    follow && delta !== 0
+      ? afterSchoolSlots(cur, oldPeriods).map((p) => ({ ...p, startTime: addMinutes(p.startTime, delta), endTime: addMinutes(p.endTime, delta) }))
+      : cur.after;
+  await store.savePeriods(elem.periods);
+  await saveSchoolSettings({ mode, middle: middle.periods, after });
+  let note = "";
+  if (follow) {
+    const r = await moveToNewPeriods(
+      [...oldPeriods, ...afterSchoolSlots(cur, oldPeriods)],
+      [...elem.periods, ...afterSchoolSlots({ ...cur, after }, elem.periods)],
+      oldPeriods.length,
+    );
+    if (r.moved) note += ` 시간표·방과후 ${r.moved}칸도 새 시각으로 옮겼어요.`;
+    if (r.stuck.length) note += ` 겹쳐서 못 옮긴 칸: ${r.stuck.slice(0, 5).join(", ")}${r.stuck.length > 5 ? " 외" : ""}`;
+  }
+  back("/admin#periods", `시정을 저장했어요. 지금은 ${SCHOOL_MODE_LABEL[mode]}예요.` + note);
+}
+
+const addMinutes = (t: string, d: number) => fromMinutes(Math.max(0, Math.min(23 * 60 + 59, toMinutes(t) + d)));
+
+/**
+ * 시정이 바뀌면, 예전 교시 시각에 맞춰 넣어 둔 시간표 칸(반 수업·방과후)을 새 시각으로 옮긴다.
+ * 시작이 예전 어떤 칸의 시작과, 끝이 예전 어떤 칸의 끝과 똑같은 칸만 옮긴다 (5~6교시 → 새 5교시 시작~새 6교시 끝).
+ * oldList/newList는 같은 순서(1교시…, 방과후 1부…)로 짝지어진 칸이다. 정규 교시 수가 다르면 방과후 칸은 뒤에서부터 짝짓는다.
+ */
+async function moveToNewPeriods(oldList: Period[], newList: Period[], oldRegular: number) {
+  const starts = new Map<string, string>();
+  const ends = new Map<string, string>();
+  const newRegular = newList.length - (oldList.length - oldRegular);
+  const pair = (i: number) => (i < oldRegular ? (i < newRegular ? newList[i] : null) : newList[newRegular + (i - oldRegular)] ?? null);
+  oldList.forEach((o, i) => {
+    const n = pair(i);
+    if (!n) return;
+    if (!starts.has(o.startTime)) starts.set(o.startTime, n.startTime);
+    if (!ends.has(o.endTime)) ends.set(o.endTime, n.endTime);
+  });
+  const store = getStore();
+  const today = todayInSeoul();
+  const todo = (await store.listSchedules()).filter((s) => {
+    const ns = starts.get(s.startTime);
+    const ne = ends.get(s.endTime);
+    return ns && ne && ns < ne && (ns !== s.startTime || ne !== s.endTime);
+  });
+  // 늦춰지면 뒤 칸부터, 당겨지면 앞 칸부터 옮겨야 서로 안 겹친다
+  const later = todo.some((s) => starts.get(s.startTime)! > s.startTime);
+  todo.sort((a, b) => (later ? b.startTime.localeCompare(a.startTime) : a.startTime.localeCompare(b.startTime)));
+  let moved = 0;
+  let left = todo;
+  for (let round = 0; round < 2 && left.length; round++) {
+    const next: typeof todo = [];
+    for (const { id, ...s } of left) {
+      try {
+        await store.updateSchedule(id, { ...s, startTime: starts.get(s.startTime)!, endTime: ends.get(s.endTime)! });
+        await store.deleteFutureScheduled(id, today);
+        moved++;
+      } catch (err) {
+        if (err instanceof ConflictError) next.push({ id, ...s });
+        else throw err;
+      }
+    }
+    left = next;
+  }
+  forgetScheduled();
+  return { moved, stuck: left.map((s) => `${"월화수목금"[s.weekday - 1]} ${s.startTime}`) };
 }
 
 /** 같이 쓰는 공간 고르기 */
@@ -386,16 +456,14 @@ async function afterSchoolFields(form: FormData, path: string) {
   let startTime = String(form.get("startTime") ?? "");
   let endTime = String(form.get("endTime") ?? "");
   const weekdays = [...new Set(form.getAll("weekday").map(Number).filter((n) => n >= 1 && n <= 5))];
-  // 방과후 시간(1부·2부)을 고르면 그 시각, '직접 입력'이면 적은 시각
-  const slotNo = Number(form.get("slot"));
-  if (slotNo) {
+  // 교시·방과후 칸을 고르면 고른 칸의 처음~끝 (5·6교시 → 5교시 시작~6교시 끝), 안 고르면 '다른 시각'에 적은 시각
+  const picked = form.getAll("time").map(String);
+  if (picked.length > 0) {
     const [school, periods] = await Promise.all([getSchoolSettings(), getStore().listPeriods()]);
-    const slot = afterSchoolSlots(school, periods).find((x) => x.no === slotNo);
-    if (slot) {
-      startTime = slot.startTime;
-      endTime = slot.endTime;
-    }
+    const r = chipRange(timeChips(periods, afterSchoolSlots(school, periods)), picked);
+    if (r) ({ startTime, endTime } = r);
   }
+  if (!startTime && !endTime) fail(path, "시간 칸(교시나 방과후)을 하나 이상 눌러 주세요.");
   if (!note) fail(path, "과목(프로그램) 이름을 적어 주세요.");
   if (weekdays.length === 0) fail(path, "요일을 하나 이상 골라 주세요.");
   if (!isValidTime(startTime) || !isValidTime(endTime) || startTime >= endTime) fail(path, "시작·끝 시각을 확인해 주세요.");

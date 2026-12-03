@@ -1,16 +1,19 @@
 import Link from "next/link";
 import { SubmitButton } from "@/components/SubmitButton";
 import { addAfterSchool, updateAfterSchool } from "@/app/admin/actions";
-import type { AfterSubject } from "@/lib/afterSchool";
+import { chipsFor, timeChips, type AfterSubject } from "@/lib/afterSchool";
 import { AFTER_GRADE_MAX, AFTER_INSTRUCTOR_MAX } from "@/lib/store/types";
 import type { Period, Room } from "@/lib/types";
 
 const DAYS = [1, 2, 3, 4, 5];
 const DAY_LABEL = ["", "월", "화", "수", "목", "금"];
+const CHIP =
+  "flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1.5 text-sm text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50 has-[:checked]:text-white has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-blue-500";
 
 /** 방과후 과목 넣기 / 고치기 (매주 반복). edit가 있으면 그 과목을 고친다. */
 export function AfterSchoolForm({
   rooms,
+  periods,
   slots,
   returnTo,
   defaultRoomId,
@@ -18,15 +21,17 @@ export function AfterSchoolForm({
   showTimesLink = true,
 }: {
   rooms: Room[];
+  periods: Period[];
   slots: Period[];
   returnTo: string;
   defaultRoomId?: number | null;
   edit?: AfterSubject;
   showTimesLink?: boolean;
 }) {
-  const slotNo = edit ? (slots.find((p) => p.startTime === edit.startTime && p.endTime === edit.endTime)?.no ?? 0) : (slots[0]?.no ?? 0);
-  const start = edit?.startTime ?? slots[0]?.startTime ?? "15:00";
-  const end = edit?.endTime ?? slots[0]?.endTime ?? "16:00";
+  const chips = timeChips(periods, slots);
+  // 고칠 때: 그 과목 시간을 칸으로 딱 맞게 덮을 수 있으면 칸을 골라 두고, 아니면 '다른 시각'을 펼친다
+  const picked = edit ? chipsFor(chips, edit.startTime, edit.endTime) : new Set(chips.find((c) => c.after) ? [chips.find((c) => c.after)!.value] : []);
+  const custom = Boolean(edit) && picked.size === 0;
   const f = edit ? `e${edit.ids[0]}` : "new";
   return (
     <form key={`${f}-${returnTo}`} action={edit ? updateAfterSchool : addAfterSchool} className="space-y-3">
@@ -59,49 +64,43 @@ export function AfterSchoolForm({
       </div>
       <fieldset className="space-y-1.5">
         <legend className="text-sm font-semibold">
-          시간{" "}
+          시간 <span className="font-normal text-slate-500">(누르기만 하면 돼요. 5·6교시처럼 여러 칸이면 다 눌러요)</span>{" "}
           {showTimesLink && (
             <Link href="/admin#after-times" className="text-xs font-semibold text-blue-700 underline">
               방과후 시간 바꾸기
             </Link>
           )}
         </legend>
-        <div className="flex flex-wrap gap-2">
-          {slots.map((p) => (
-            <label
-              key={p.no}
-              className="flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-2 text-sm ring-1 ring-slate-200 has-[:checked]:bg-orange-50 has-[:checked]:ring-orange-400"
-            >
-              <input type="radio" name="slot" value={p.no} defaultChecked={p.no === slotNo} />
-              <b>{p.label}</b>
-              <span className="tabular-nums text-slate-500">
-                {p.startTime}–{p.endTime}
-              </span>
+        <div className="flex flex-wrap gap-1.5">
+          {chips.map((c) => (
+            <label key={c.value} className={`${CHIP} ${c.after ? "has-[:checked]:bg-orange-500 has-[:checked]:ring-orange-500" : "has-[:checked]:bg-blue-700 has-[:checked]:ring-blue-700"}`} title={`${c.startTime}–${c.endTime}`}>
+              <input type="checkbox" name="time" value={c.value} defaultChecked={picked.has(c.value)} className="sr-only" />
+              <b>{c.label}</b>
+              <span className="text-[11px] tabular-nums opacity-70">{c.startTime}</span>
             </label>
           ))}
-          <label className="flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-2 text-sm ring-1 ring-slate-200 has-[:checked]:bg-orange-50 has-[:checked]:ring-orange-400">
-            <input type="radio" name="slot" value="" defaultChecked={slotNo === 0} />
-            <b>직접 입력</b>
-          </label>
         </div>
-        <div className="grid max-w-sm grid-cols-2 gap-2">
-          <label className="space-y-1 text-xs font-semibold text-slate-600">
-            시작 (직접 입력할 때)
-            <input type="time" name="startTime" defaultValue={start} className="field" />
-          </label>
-          <label className="space-y-1 text-xs font-semibold text-slate-600">
-            끝 (직접 입력할 때)
-            <input type="time" name="endTime" defaultValue={end} className="field" />
-          </label>
-        </div>
+        <details open={custom} className="text-sm">
+          <summary className="cursor-pointer text-xs font-semibold text-slate-500">다른 시각으로 (위 칸을 하나도 안 골랐을 때만 써요)</summary>
+          <div className="mt-1.5 grid max-w-sm grid-cols-2 gap-2">
+            <label className="space-y-1 text-xs font-semibold text-slate-600">
+              시작
+              <input type="time" name="startTime" defaultValue={custom ? edit?.startTime : ""} className="field" />
+            </label>
+            <label className="space-y-1 text-xs font-semibold text-slate-600">
+              끝
+              <input type="time" name="endTime" defaultValue={custom ? edit?.endTime : ""} className="field" />
+            </label>
+          </div>
+        </details>
       </fieldset>
       <fieldset className="space-y-1">
         <legend className="text-sm font-semibold">요일 (여러 개 가능)</legend>
         <div className="flex flex-wrap gap-2">
           {DAYS.map((d) => (
-            <label key={d} className="flex items-center gap-1.5 rounded-lg px-3 py-2 ring-1 ring-slate-200 has-[:checked]:bg-orange-50 has-[:checked]:ring-orange-400">
-              <input type="checkbox" name="weekday" value={d} defaultChecked={edit?.weekdays.includes(d)} />
-              {DAY_LABEL[d]}
+            <label key={d} className={`${CHIP} min-w-11 justify-center has-[:checked]:bg-orange-500 has-[:checked]:ring-orange-500`}>
+              <input type="checkbox" name="weekday" value={d} defaultChecked={edit?.weekdays.includes(d)} className="sr-only" />
+              <b>{DAY_LABEL[d]}</b>
             </label>
           ))}
         </div>

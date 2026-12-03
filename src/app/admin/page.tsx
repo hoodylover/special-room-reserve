@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { SetupNotice } from "@/components/SetupNotice";
 import { AfterSchoolForm } from "@/components/AfterSchoolForm";
-import { afterSubjects } from "@/lib/afterSchool";
+import { PeriodTimes } from "@/components/PeriodTimes";
+import { afterSubjects, chipLabel, timeChips } from "@/lib/afterSchool";
 import { adminConfigured, currentActor } from "@/lib/auth";
 import { CALENDAR_KIND_LABEL, getCalendar, rangeLabel } from "@/lib/calendar";
 import { CHECK_MODE_LABEL, CHECK_MODES, NO_SHOW_CHOICES, getCheckinSettings, modeOf } from "@/lib/checkin";
@@ -109,6 +110,7 @@ export default async function AdminPage() {
   const afterRows = Array.from({ length: 4 }, (_, i) => afterSlots[i] ?? null);
   const afterLessons = schedules.filter(isAfterSchool);
   const subjects = afterSubjects(schedules);
+  const chips = timeChips(periods, afterSlots);
 
   return (
     <main className="space-y-4">
@@ -270,25 +272,14 @@ export default async function AdminPage() {
               </label>
             ))}
           </div>
-          <div className="overflow-x-auto">
-            <div className="grid min-w-[22rem] grid-cols-[3.5rem_1fr_1fr_1fr_1fr] items-center gap-x-1.5 gap-y-1.5 text-sm">
-              <span />
-              <span className="col-span-2 rounded-md bg-blue-50 py-1 text-center text-xs font-bold text-blue-800">초등</span>
-              <span className="col-span-2 rounded-md bg-indigo-50 py-1 text-center text-xs font-bold text-indigo-800">중등</span>
-              {periodRows.map((p, i) => {
-                const m = school.middle.find((x) => x.no === i + 1);
-                return (
-                  <div key={i} className="contents">
-                    <span className="font-semibold">{i + 1}교시</span>
-                    <input type="time" name={`start${i + 1}`} defaultValue={p?.startTime ?? ""} className="field px-1.5 py-1.5" aria-label={`초등 ${i + 1}교시 시작`} />
-                    <input type="time" name={`end${i + 1}`} defaultValue={p?.endTime ?? ""} className="field px-1.5 py-1.5" aria-label={`초등 ${i + 1}교시 끝`} />
-                    <input type="time" name={`mstart${i + 1}`} defaultValue={m?.startTime ?? ""} className="field px-1.5 py-1.5" aria-label={`중등 ${i + 1}교시 시작`} />
-                    <input type="time" name={`mend${i + 1}`} defaultValue={m?.endTime ?? ""} className="field px-1.5 py-1.5" aria-label={`중등 ${i + 1}교시 끝`} />
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+          <PeriodTimes elem={periodRows} middle={school.middle} />
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" name="follow" defaultChecked className="mt-1" />
+            <span>
+              이미 넣은 시간표·방과후 수업도 새 시정으로 같이 옮기기
+              <span className="block text-xs text-slate-500">교시 시각에 맞춰 넣은 수업(예: 5~6교시 방과후)과 방과후 1부·2부 시간이 바뀐 시정을 따라가요.</span>
+            </span>
+          </label>
           <p className="text-xs text-slate-500">
             안 쓰는 교시는 비워 두세요. 기초 시간표의 &lsquo;1교시, 2교시&rsquo;는 초등 시정으로 바뀌어요. 중등 시정은 초중등 모드에서 보여 주는 용도예요.
           </p>
@@ -353,14 +344,15 @@ export default async function AdminPage() {
                   <b className="text-orange-950">{g.note || "방과후"}</b>
                   {g.grade && <span className="rounded-md bg-orange-100 px-1.5 py-0.5 text-xs font-bold text-orange-800">{g.grade}</span>}
                   <span className="text-sm text-slate-600">
-                    {g.weekdays.map((d) => "월화수목금"[d - 1]).join("·")} {g.startTime}–{g.endTime} · {g.roomId ? `📍 ${rooms.find((r) => r.id === g.roomId)?.name ?? ""}` : `🏫 ${g.place || "교실"}`}
+                    {g.weekdays.map((d) => "월화수목금"[d - 1]).join("·")} {chipLabel(chips, g.startTime, g.endTime) && <b className="text-slate-800">{chipLabel(chips, g.startTime, g.endTime)} </b>}
+                    <span className="tabular-nums">{g.startTime}–{g.endTime}</span> · {g.roomId ? `📍 ${rooms.find((r) => r.id === g.roomId)?.name ?? ""}` : `🏫 ${g.place || "교실"}`}
                     {g.instructor && ` · ${g.instructor}`}
                   </span>
                 </div>
                 <details className="mt-1">
                   <summary className="cursor-pointer text-xs font-semibold text-blue-700">고치기 · 빼기</summary>
                   <div className="mt-2 space-y-2 rounded-xl bg-slate-50 p-3">
-                    <AfterSchoolForm rooms={rooms} slots={afterSlots} returnTo="/admin" edit={g} showTimesLink={false} />
+                    <AfterSchoolForm rooms={rooms} periods={periods} slots={afterSlots} returnTo="/admin" edit={g} showTimesLink={false} />
                     <form action={deleteAfterSchool} className="text-right">
                       <input type="hidden" name="returnTo" value="/admin" />
                       {g.ids.map((id) => (
@@ -379,7 +371,7 @@ export default async function AdminPage() {
         <details open={subjects.length === 0} className="rounded-xl ring-1 ring-orange-200">
           <summary className="cursor-pointer rounded-xl bg-orange-50 px-3 py-2 text-sm font-bold text-orange-900">+ 새 방과후 과목 넣기</summary>
           <div className="p-3">
-            <AfterSchoolForm rooms={rooms} slots={afterSlots} returnTo="/admin" showTimesLink={false} />
+            <AfterSchoolForm rooms={rooms} periods={periods} slots={afterSlots} returnTo="/admin" showTimesLink={false} />
           </div>
         </details>
       </Card>

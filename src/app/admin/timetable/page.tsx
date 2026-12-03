@@ -10,6 +10,7 @@ import { overlaps } from "@/lib/time";
 import { afterSchoolWho, isAfterSchool } from "@/lib/store/types";
 import type { Schedule } from "@/lib/types";
 import { AfterSchoolForm } from "@/components/AfterSchoolForm";
+import { duringSchool } from "@/lib/afterSchool";
 import { addSchedule, deleteSchedule } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -168,12 +169,27 @@ export default async function TimetablePage({
                 </td>
                 {DAYS.map((d) => {
                   const cell = shown.filter(
-                    (s) => !isAfterSchool(s) && s.weekday === d && overlaps(s.startTime, s.endTime, p.startTime, p.endTime),
+                    (s) => (!isAfterSchool(s) || duringSchool(s, periods)) && s.weekday === d && overlaps(s.startTime, s.endTime, p.startTime, p.endTime),
                   );
                   const picked = preDay === d && prePeriod === p.no;
                   return (
                     <td key={d} className={`p-1 align-top ${picked ? "bg-blue-50" : ""}`}>
                       {cell.map((s) => {
+                        if (isAfterSchool(s))
+                          return (
+                            <div key={s.id} className="mb-1 rounded-lg bg-orange-100 px-2 py-1.5 ring-1 ring-orange-300">
+                              <Link href={`/admin/timetable/${s.id}?back=${encodeURIComponent(selfPath)}`} className="block hover:underline">
+                                <p className="truncate font-bold text-orange-900">
+                                  <span className="mr-1 rounded bg-orange-500 px-1 text-[10px] text-white">방과후</span>
+                                  {s.note || "방과후"}
+                                </p>
+                                <p className="truncate text-[11px] text-slate-600">
+                                  {view.kind !== "room" && s.roomId ? `${name(rooms, s.roomId)} · ` : ""}
+                                  {afterSchoolWho(s.target)}
+                                </p>
+                              </Link>
+                            </div>
+                          );
                         const notice = !s.classId;
                         return (
                           <div
@@ -217,7 +233,7 @@ export default async function TimetablePage({
               </td>
               {DAYS.map((d) => {
                 const cell = shown
-                  .filter((s) => isAfterSchool(s) && s.weekday === d)
+                  .filter((s) => isAfterSchool(s) && s.weekday === d && !duringSchool(s, periods))
                   .sort((a, b) => a.startTime.localeCompare(b.startTime));
                 return (
                   <td key={d} className="p-1 align-top">
@@ -341,7 +357,7 @@ export default async function TimetablePage({
           </Link>
           에서 한눈에 보고 고칠 수 있어요.
         </p>
-        <AfterSchoolForm rooms={rooms} slots={afterSlots} returnTo={selfPath} defaultRoomId={view.kind === "room" ? view.id : null} />
+        <AfterSchoolForm rooms={rooms} periods={periods} slots={afterSlots} returnTo={selfPath} defaultRoomId={view.kind === "room" ? view.id : null} />
       </section>
     </main>
   );
