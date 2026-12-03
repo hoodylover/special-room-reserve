@@ -3,6 +3,7 @@ import { ReservationForm } from "@/components/ReservationForm";
 import { SetupNotice } from "@/components/SetupNotice";
 import { currentActor } from "@/lib/auth";
 import { getCalendar } from "@/lib/calendar";
+import { periodPickFor } from "@/lib/school";
 import { load } from "@/lib/store/load";
 import { isValidDate, todayInSeoul } from "@/lib/time";
 
@@ -21,6 +22,7 @@ export default async function NewReservationPage({
   if (!actor.teacher && !actor.isAdmin) {
     redirect(`/login?next=${encodeURIComponent(`/reservations/new?date=${date}${sp.room ? `&room=${sp.room}` : ""}`)}`);
   }
+  const pick = await periodPickFor(actor.teacher?.id ?? null);
   const roomId = rooms.some((r) => String(r.id) === sp.room) ? String(sp.room) : "";
 
   return (
@@ -33,6 +35,7 @@ export default async function NewReservationPage({
         events={calendar.events}
         termEnd={calendar.termEnd}
         isAdmin={actor.isAdmin}
+        periodPick={pick}
         defaults={{ roomId, useDate: date, startTime: "", endTime: "", purpose: "" }}
       />
     </main>

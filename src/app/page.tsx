@@ -16,7 +16,8 @@ import { COOKIE, parseLayout, type WidgetId } from "@/lib/dashboard";
 import { canManage, currentActor, type Actor } from "@/lib/auth";
 import { eventsOn, getCalendar, rangeLabel, upcoming, type CalendarEvent } from "@/lib/calendar";
 import { ensureScheduled } from "@/lib/schedule";
-import { afterSchoolSlots, getSchoolSettings, pickPeriod, sharedRooms, type PeriodState } from "@/lib/school";
+import { activeMiddle, afterSchoolSlots, getSchoolSettings, pickPeriod, sharedRooms, type PeriodState } from "@/lib/school";
+import { scheduleLevel } from "@/lib/level";
 import { effectiveStatus, roomNow } from "@/lib/status";
 import { load } from "@/lib/store/load";
 import { afterSchoolWho, isAfterSchool } from "@/lib/store/types";
@@ -169,6 +170,7 @@ export default async function Home({
       node: (
         <NowLessons
           period={schoolDay && elemNow.state !== "after" ? elemNow.period : null}
+          mid={schoolDay && both ? pickPeriod(activeMiddle(school), now) : null}
           after={schoolDay && afterNow && afterNow.state !== "after" ? afterNow : null}
           state={elemNow.state}
           schedules={schedules.filter((s) => s.weekday === weekday)}
@@ -354,6 +356,7 @@ function BellCard({
 /** 지금(또는 다음) 교시의 전담 수업을 작은 카드로 */
 function NowLessons({
   period,
+  mid,
   after,
   state,
   schedules,
@@ -363,6 +366,7 @@ function NowLessons({
   hasTimetable,
 }: {
   period: Period | null;
+  mid: PeriodState | null; // 초중등 모드: 중등 시정의 지금 교시 (중학교 반은 이 교시로)
   after: PeriodState | null; // 정규 수업이 끝난 뒤 방과후 시간
   state: PeriodState["state"];
   schedules: Schedule[];
@@ -374,7 +378,8 @@ function NowLessons({
   const nameOf = (list: { id: number; name: string }[], id: number | null) => list.find((x) => x.id === id)?.name ?? "";
   const empty = (text: string) => <p className="grid h-full place-items-center text-center text-sm text-slate-500">{text}</p>;
   if (!hasTimetable) return empty("아직 기초 시간표가 없어요. 관리 → 시간표 파일로 세팅에서 올려 주세요.");
-  if (!period && after?.period) {
+  const midPeriod = mid && mid.state !== "after" ? mid.period : null;
+  if (!period && !midPeriod && after?.period) {
     // 방과후 시간: 그 시간에 하는 방과후 수업
     const slot = after.period;
     const list = schedules
@@ -415,20 +420,42 @@ function NowLessons({
       </div>
     );
   }
-  if (!period) return empty("지금은 정규 수업 시간이 아니에요.");
+  if (!period && !midPeriod) return empty("지금은 정규 수업 시간이 아니에요.");
   // 5·6교시처럼 정규 교시에 하는 방과후
-  const afterIn = schedules.filter((s) => isAfterSchool(s) && overlaps(s.startTime, s.endTime, period.startTime, period.endTime));
+  const slot = period ?? midPeriod!;
+  const afterIn = schedules.filter((s) => isAfterSchool(s) && overlaps(s.startTime, s.endTime, slot.startTime, slot.endTime));
+  // 초중등 모드: 초등 반은 초등 교시, 중학교 반은 중등 교시와 겹치는 수업
   const lessons = schedules
-    .filter((s) => s.classId && !isAfterSchool(s) && overlaps(s.startTime, s.endTime, period.startTime, period.endTime))
+    .filter((s) => {
+      if (!s.classId || isAfterSchool(s)) return false;
+      const p = mid && scheduleLevel(s, classes) === "mid" ? midPeriod : period;
+      return p ? overlaps(s.startTime, s.endTime, p.startTime, p.endTime) : false;
+    })
     .sort((a, b) => nameOf(classes, a.classId).localeCompare(nameOf(classes, b.classId), "ko", { numeric: true }));
   return (
     <div className="flex h-full flex-col gap-2">
       <p className="shrink-0 text-sm font-bold">
-        <span className="text-blue-700">{period.label}</span>
-        {state !== "in" && <span className="text-slate-500"> (다음)</span>}{" "}
-        <span className="font-semibold tabular-nums text-slate-400">
-          {period.startTime}–{period.endTime}
-        </span>
+        {period && (
+          <>
+            {mid && <span className="text-slate-500">초 </span>}
+            <span className="text-blue-700">{period.label}</span>
+            {state !== "in" && <span className="text-slate-500"> (다음)</span>}{" "}
+            <span className="font-semibold tabular-nums text-slate-400">
+              {period.startTime}–{period.endTime}
+            </span>
+          </>
+        )}
+        {midPeriod && (
+          <>
+            {period && <span className="text-slate-300"> · </span>}
+            <span className="text-slate-500">중 </span>
+            <span className="text-indigo-700">{midPeriod.label}</span>
+            {mid!.state !== "in" && <span className="text-slate-500"> (다음)</span>}{" "}
+            <span className="font-semibold tabular-nums text-slate-400">
+              {midPeriod.startTime}–{midPeriod.endTime}
+            </span>
+          </>
+        )}
         {lessons.length > 0 && <span className="ml-1 rounded-full bg-blue-900 px-2 py-0.5 text-xs text-white">{lessons.length}반</span>}
       </p>
       {lessons.length === 0 && afterIn.length === 0 ? (

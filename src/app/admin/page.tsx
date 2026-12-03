@@ -212,6 +212,7 @@ export default async function AdminPage() {
             placeholder={"한 줄에 '반 담임' 순서로\n5-1 김민지\n5-2 박서준\n중1-1 이하은"}
             className="field"
           />
+          <p className="text-xs text-slate-500">중학교 반은 <b>중1-1</b>처럼 앞에 &lsquo;중&rsquo;을 붙여요. 초등 1-1과 헷갈리지 않고, 시간표가 중등 시정으로 들어가요.</p>
           <SubmitButton className="btn-primary" pendingText="추가 중" doneText="추가됨">
             반 추가
           </SubmitButton>
@@ -255,7 +256,7 @@ export default async function AdminPage() {
 
       <Card id="periods" title="시정 (교시 시간)" step={4}>
         <p className="text-sm text-slate-600">
-          초중등 통합학교라 초등(40분)과 중등(45분) 시정이 달라요. <b>초중등 모드</b>로 두면 홈과 &lsquo;지금 전담 수업&rsquo;에 초등·중등 교시가 나란히 보여요.
+          초중등 통합학교라 초등(40분)과 중등(45분) 시정이 달라요. <b>초중등 모드</b>로 두면 중학교도 같이 써요: 중1-1처럼 &lsquo;중&rsquo;으로 시작하는 반은 중등 시정으로 시간표·예약이 들어가고, &lsquo;지금 전담 수업&rsquo;·기초 시간표에서 초등 | 중등을 바꿔 볼 수 있어요.
         </p>
         <form action={savePeriods} className="space-y-3">
           <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1" role="radiogroup" aria-label="시정 모드">
@@ -267,7 +268,7 @@ export default async function AdminPage() {
                 <input type="radio" name="mode" value={m} defaultChecked={school.mode === m} className="sr-only" />
                 {SCHOOL_MODE_LABEL[m]}
                 <span className="block text-xs font-medium text-slate-500">
-                  {m === "elem" ? "초등 시정만 써요" : "초등·중등 시정을 같이 봐요"}
+                  {m === "elem" ? "초등 시정만 써요" : "중학교 반은 중등 시정으로"}
                 </span>
               </label>
             ))}
@@ -277,11 +278,11 @@ export default async function AdminPage() {
             <input type="checkbox" name="follow" defaultChecked className="mt-1" />
             <span>
               이미 넣은 시간표·방과후 수업도 새 시정으로 같이 옮기기
-              <span className="block text-xs text-slate-500">교시 시각에 맞춰 넣은 수업(예: 5~6교시 방과후)과 방과후 1부·2부 시간이 바뀐 시정을 따라가요.</span>
+              <span className="block text-xs text-slate-500">교시 시각에 맞춰 넣은 수업(예: 5~6교시 방과후)과 방과후 1부·2부 시간이 바뀐 시정을 따라가요. 초등 시정은 초등 반만, 중등 시정은 중학교 반만 옮겨요.</span>
             </span>
           </label>
           <p className="text-xs text-slate-500">
-            안 쓰는 교시는 비워 두세요. 기초 시간표의 &lsquo;1교시, 2교시&rsquo;는 초등 시정으로 바뀌어요. 중등 시정은 초중등 모드에서 보여 주는 용도예요.
+            안 쓰는 교시는 비워 두세요. 기초 시간표의 &lsquo;1교시, 2교시&rsquo;는 초등 반이면 초등 시정, 중학교 반(중1-1)이면 중등 시정으로 바뀌어요.
           </p>
           <div className="flex flex-wrap gap-2">
             <SubmitButton className="btn-primary">시정 저장</SubmitButton>

@@ -4,7 +4,10 @@ import { redirect } from "next/navigation";
 import { Notice } from "@/components/Notice";
 import { SetupNotice } from "@/components/SetupNotice";
 import { currentActor } from "@/lib/auth";
-import { afterSchoolSlots, getSchoolSettings } from "@/lib/school";
+import { cookies } from "next/headers";
+import { activeMiddle, afterSchoolSlots, getSchoolSettings } from "@/lib/school";
+import { LEVEL_COOKIE, classLevel, parseLevel, periodsFor, scheduleLevel, teacherLevel, type Level } from "@/lib/level";
+import { LevelTabs } from "@/components/LevelTabs";
 import { load } from "@/lib/store/load";
 import { overlaps } from "@/lib/time";
 import { afterSchoolWho, isAfterSchool } from "@/lib/store/types";
@@ -23,7 +26,7 @@ type View = { kind: "room"; id: number } | { kind: "classroom" } | { kind: "clas
 export default async function TimetablePage({
   searchParams,
 }: {
-  searchParams: Promise<{ room?: string; class?: string; teacher?: string; day?: string; period?: string; notice?: string }>;
+  searchParams: Promise<{ room?: string; class?: string; teacher?: string; day?: string; period?: string; notice?: string; lv?: string }>;
 }) {
   const sp = await searchParams;
   const loaded = await load(async (store) => {
@@ -36,11 +39,14 @@ export default async function TimetablePage({
       store.listPeriods(),
       store.listSchedules(),
       getSchoolSettings(),
+      cookies().then((c) => c.get(LEVEL_COOKIE)?.value),
     ]);
   });
   if (!loaded.ok) return <SetupNotice problem={loaded.problem} />;
   if (!loaded.data) redirect("/admin");
-  const [rooms, classes, teachers, periods, schedules, school] = loaded.data;
+  const [rooms, classes, teachers, elemPeriods, schedules, school, levelCookie] = loaded.data;
+  const middle = activeMiddle(school);
+  const both = middle.length > 0;
 
   const view: View = sp.class
     ? { kind: "class", id: Number(sp.class) }
@@ -50,26 +56,39 @@ export default async function TimetablePage({
         ? { kind: "classroom" }
         : { kind: "room", id: Number(sp.room) || rooms[0]?.id || 0 };
 
+  const name = (list: { id: number; name: string }[], id: number | null) => list.find((x) => x.id === id)?.name ?? "";
+  // 초중등 모드: 반 화면은 그 반의 학교급, 나머지는 고른 학교급(없으면 교사 짐작 → 이 기기에서 마지막에 본 것)
+  const level: Level = !both
+    ? "elem"
+    : view.kind === "class"
+      ? classLevel(name(classes, view.id))
+      : (parseLevel(sp.lv) ?? (view.kind === "teacher" ? teacherLevel(view.id, classes, schedules) : null) ?? parseLevel(levelCookie) ?? "elem");
+  const periods = periodsFor(level, elemPeriods, middle);
+  // 다른 학교급 수업은 시정이 달라 칸이 어긋나므로 빼고 본다 (방과후는 둘 다)
+  const sameLevel = (s: Schedule) => !both || isAfterSchool(s) || scheduleLevel(s, classes) === level;
+
   const shown = schedules.filter((s) => {
+    if (!sameLevel(s)) return false;
     if (view.kind === "room") return s.roomId === view.id;
     if (view.kind === "classroom") return s.roomId === null;
     if (view.kind === "class") return s.classId === view.id;
     return s.teacherId === view.id;
   });
-  const name = (list: { id: number; name: string }[], id: number | null) => list.find((x) => x.id === id)?.name ?? "";
-  const selfPath =
+  const basePath =
     view.kind === "room"
       ? `/admin/timetable?room=${view.id}`
       : view.kind === "classroom"
         ? `/admin/timetable?room=0`
         : `/admin/timetable?${view.kind}=${view.id}`;
+  const selfPath = both && view.kind !== "class" ? `${basePath}&lv=${level}` : basePath;
+  const otherCount = both && view.kind !== "class" ? schedules.filter((s) => !sameLevel(s) && (view.kind === "room" ? s.roomId === view.id : view.kind === "classroom" ? s.roomId === null : s.teacherId === view.id)).length : 0;
   const preDay = Number(sp.day) || 0;
   const prePeriod = Number(sp.period) || 0;
   const teacherIds = new Set(schedules.map((s) => s.teacherId).filter(Boolean));
   const specialists = teachers.filter((t) => teacherIds.has(t.id));
   const hasClassroom = schedules.some((s) => s.roomId === null);
   // 방과후 시간 (관리 → 방과후 시간에서 정한 1부·2부, 없으면 기본값)
-  const afterSlots = afterSchoolSlots(school, periods);
+  const afterSlots = afterSchoolSlots(school, elemPeriods);
 
   const who = (s: Schedule) => (s.classId ? name(classes, s.classId) : s.target);
   const where = (s: Schedule) => (s.roomId ? name(rooms, s.roomId) : s.place || "교실");
@@ -100,7 +119,7 @@ export default async function TimetablePage({
         </div>
       </div>
 
-      {(classes.length === 0 || periods.length === 0) && schedules.length === 0 && (
+      {(classes.length === 0 || elemPeriods.length === 0) && schedules.length === 0 && (
         <Notice text="시간표 파일을 올리면 특별실·반·교사가 한 번에 만들어져요. 위의 '파일로 세팅'을 눌러 주세요." />
       )}
 
@@ -119,7 +138,7 @@ export default async function TimetablePage({
         </div>
         {specialists.length > 0 && (
           <>
-            <p className="pt-1 text-xs font-semibold text-slate-500">전담 교사별로 보기</p>
+            <p className="pt-1 text-xs font-semibold text-slate-500">{both ? "전담·교과 교사별로 보기" : "전담 교사별로 보기"}</p>
             <div className="flex flex-wrap gap-1.5">
               {specialists.map((t) => (
                 <Link key={t.id} href={`/admin/timetable?teacher=${t.id}`} className={chip(view.kind === "teacher" && t.id === view.id, "bg-amber-600")}>
@@ -134,7 +153,11 @@ export default async function TimetablePage({
             <p className="pt-1 text-xs font-semibold text-slate-500">반별로 보기</p>
             <div className="flex flex-wrap gap-1.5">
               {classes.map((c) => (
-                <Link key={c.id} href={`/admin/timetable?class=${c.id}`} className={chip(view.kind === "class" && c.id === view.id, "bg-blue-700")}>
+                <Link
+                  key={c.id}
+                  href={`/admin/timetable?class=${c.id}`}
+                  className={chip(view.kind === "class" && c.id === view.id, classLevel(c.name) === "mid" ? "bg-indigo-700" : "bg-blue-700")}
+                >
                   {c.name}
                 </Link>
               ))}
@@ -142,6 +165,23 @@ export default async function TimetablePage({
           </>
         )}
       </div>
+
+      {both && (
+        <div className="flex flex-wrap items-center gap-2">
+          {view.kind === "class" ? (
+            <p className={`rounded-lg px-2.5 py-1 text-sm font-bold ${level === "mid" ? "bg-indigo-50 text-indigo-800" : "bg-blue-50 text-blue-800"}`}>
+              {level === "mid" ? "중학교 반 · 중등 시정" : "초등 반 · 초등 시정"}
+            </p>
+          ) : (
+            <LevelTabs level={level} hrefs={{ elem: `${basePath}&lv=elem`, mid: `${basePath}&lv=mid` }} suffix=" 시간표" />
+          )}
+          {otherCount > 0 && (
+            <span className="text-xs text-slate-500">
+              {level === "mid" ? "초등" : "중등"} 수업 {otherCount}칸은 {level === "mid" ? "초등" : "중등"} 시간표에서 보여요.
+            </span>
+          )}
+        </div>
+      )}
 
       <p className="text-xs text-slate-500">칸을 누르면 고칠 수 있어요. 회색 칸은 &lsquo;우선 배정&rsquo; 안내라 예약이 생기지 않아요. 맨 아래 주황 줄은 방과후 수업이에요.</p>
 
@@ -275,6 +315,7 @@ export default async function TimetablePage({
       <form key={selfPath} id="add" action={addSchedule} className="scroll-mt-4 space-y-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
         <h2 className="text-lg font-bold">시간표 배정</h2>
         <input type="hidden" name="returnTo" value={selfPath} />
+        <input type="hidden" name="level" value={level} />
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="space-y-1 text-sm font-semibold">
             반
@@ -326,7 +367,9 @@ export default async function TimetablePage({
           </div>
         </fieldset>
         <fieldset className="space-y-1">
-          <legend className="text-sm font-semibold">교시 (여러 개 가능)</legend>
+          <legend className="text-sm font-semibold">
+            교시 (여러 개 가능){both && <span className="ml-1 font-normal text-slate-500">· 중학교 반을 고르면 중등 시정, 초등 반이면 초등 시정으로 들어가요</span>}
+          </legend>
           <div className="flex flex-wrap gap-2">
             {periods.map((p) => (
               <label key={p.no} className="flex items-center gap-1.5 rounded-lg px-3 py-2 ring-1 ring-slate-200 has-[:checked]:bg-blue-50 has-[:checked]:ring-blue-400">
@@ -357,7 +400,7 @@ export default async function TimetablePage({
           </Link>
           에서 한눈에 보고 고칠 수 있어요.
         </p>
-        <AfterSchoolForm rooms={rooms} periods={periods} slots={afterSlots} returnTo={selfPath} defaultRoomId={view.kind === "room" ? view.id : null} />
+        <AfterSchoolForm rooms={rooms} periods={elemPeriods} slots={afterSlots} returnTo={selfPath} defaultRoomId={view.kind === "room" ? view.id : null} />
       </section>
     </main>
   );

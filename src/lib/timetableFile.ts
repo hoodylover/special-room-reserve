@@ -3,6 +3,12 @@ import ExcelJS from "exceljs";
 import { AFTER_SCHOOL, afterSchoolGrade, afterSchoolInstructor, afterSchoolTarget, isAfterSchool, isRoomLesson } from "./store/types";
 import { isValidTime, overlaps } from "./time";
 import type { Period, Room, Schedule, ScheduleInput, SchoolClass, Teacher } from "./types";
+import { classLevel, normalizeClassName, periodsFor, scheduleLevel, targetLevel, type Level } from "./level";
+
+export { normalizeClassName };
+
+/** 올리는 파일이 어느 학교급 시간표인지. all = 섞여 있음 (중1-1처럼 '중'을 붙인 반만 중학교) */
+export type FileLevel = "all" | Level;
 
 /**
  * 기초 시간표 파일 (엑셀 .xlsx / 구글 시트에서 내려받은 .xlsx·.csv)
@@ -14,6 +20,7 @@ import type { Period, Room, Schedule, ScheduleInput, SchoolClass, Teacher } from
  * 규칙
  * - 장소에 '교실'이 들어가면 교실 수업(특별실 아님), 그 밖의 장소는 특별실로 만든다.
  * - 반·대상이 4-1처럼 학년-반이면 반 수업, 아니면(3·4학년, 중등 등) 우선 배정 안내.
+ * - 중1-1처럼 '중'으로 시작하는 반은 중학교 반이라 '3교시'를 중등 시정으로 바꾼다.
  * - 교사를 비우면 담임.
  */
 
@@ -226,18 +233,13 @@ export function parsePeriod(v: string, periods: Period[]): { startTime: string; 
   return p ? { startTime: p.startTime, endTime: p.endTime, label: p.label } : null;
 }
 
-/** "4-1", "4 - 1", "4반1"은 아님. 학년-반만 반으로 본다. */
-export function normalizeClassName(v: string): string | null {
-  const m = v.replace(/\s/g, "").match(/^(\d{1,2})[-–](\d{1,2})(반)?$/);
-  return m ? `${Number(m[1])}-${Number(m[2])}` : null;
-}
-
 export const isClassroomPlace = (place: string) => !place || place.includes("교실");
 
 export function planImport(
   raw: RawFile,
-  existing: { rooms: Room[]; classes: SchoolClass[]; teachers: Teacher[]; periods: Period[]; schedules: Schedule[] },
+  existing: { rooms: Room[]; classes: SchoolClass[]; teachers: Teacher[]; periods: Period[]; middle: Period[]; schedules: Schedule[] },
   replace: boolean,
+  fileLevel: FileLevel = "all",
 ): ImportPlan {
   const problems: string[] = [];
   const rows: PlannedRow[] = [];
@@ -257,7 +259,11 @@ export function planImport(
       problems.push(`${where}: 요일 '${r.day || "(빈칸)"}'을 알 수 없어요. 월~금으로 적어 주세요.`);
       continue;
     }
-    const time = parsePeriod(r.period, existing.periods);
+    // 반 이름을 먼저 본다: 중학교 반이면 '3교시'를 중등 시정으로
+    const asMid = fileLevel === "mid";
+    const cls = normalizeClassName(r.who, asMid) ?? (classNames.has(r.who) ? r.who : null);
+    const level: Level = cls ? classLevel(cls) : asMid ? "mid" : fileLevel === "elem" ? "elem" : targetLevel(r.who);
+    const time = parsePeriod(r.period, periodsFor(level, existing.periods, existing.middle));
     if (!time) {
       problems.push(`${where}: 교시 '${r.period || "(빈칸)"}'를 알 수 없어요. 1, 2교시처럼 적거나 09:00~09:40처럼 적어 주세요.`);
       continue;
@@ -265,11 +271,13 @@ export function planImport(
     const place = r.place.slice(0, 30);
     // 이미 있는 특별실 이름이면 '교실'이 들어가도 특별실로 본다
     const isRoom = roomNames.has(place) || newRooms.has(place) || !isClassroomPlace(place);
-    const cls = normalizeClassName(r.who) ?? (classNames.has(r.who) ? r.who : null);
     // 방과후: 교사 칸은 외부 강사일 수 있어 교사로 등록하지 않고 대상에 같이 적는다
     const after = !cls && r.who.replace(/\s/g, "").startsWith(AFTER_SCHOOL);
     // "방과후 3~4학년"처럼 적으면 뒤쪽을 대상 학년으로 본다
-    const target = cls ? "" : after ? afterSchoolTarget(r.teacher, r.who.replace(/^\s*방과후\s*[·:\-]?\s*/, "")) : r.who.slice(0, 30);
+    let grade = r.who.replace(/^\s*방과후\s*[·:\-]?\s*/, "");
+    if (after && asMid && !/중/.test(grade)) grade = grade ? `중${grade}` : "중등"; // 중학교 파일의 방과후는 대상에 '중'
+    let target = cls ? "" : after ? afterSchoolTarget(r.teacher, grade) : r.who.slice(0, 30);
+    if (!cls && !after && asMid && target && !/중/.test(target)) target = `중등 ${target}`.slice(0, 30);
     if (!cls && !target) {
       problems.push(`${where}: 반·대상 칸이 비어 있어요.`);
       continue;
@@ -283,7 +291,7 @@ export function planImport(
       weekday,
       startTime: time.startTime,
       endTime: time.endTime,
-      periodLabel: time.label,
+      periodLabel: level === "mid" && existing.middle.length ? `중등 ${time.label}` : time.label,
       roomName: isRoom ? place : null,
       place: isRoom ? "" : place || "교실",
       className: cls,
@@ -296,9 +304,10 @@ export function planImport(
   // 같은 특별실·같은 시간에 두 반이 겹치면 뒤쪽 줄은 뺀다
   const kept: PlannedRow[] = [];
   const roomById = new Map(existing.rooms.map((r) => [r.id, r.name]));
-  const old = replace
-    ? []
-    : existing.schedules.filter(isRoomLesson).map((s) => ({ ...s, roomName: roomById.get(s.roomId!) ?? "" }));
+  // 새로 넣기: 이 파일의 학교급 칸만 지우므로, 다른 학교급 칸과 겹치는지는 그대로 본다
+  const old = existing.schedules
+    .filter((s) => isRoomLesson(s) && !(replace && inScope(s, existing.classes, fileLevel)))
+    .map((s) => ({ ...s, roomName: roomById.get(s.roomId!) ?? "" }));
   for (const row of rows) {
     const occupies = (x: { className: string | null; target: string }) => Boolean(x.className) || x.target.startsWith(AFTER_SCHOOL);
     if (row.roomName && occupies(row)) {
@@ -330,6 +339,11 @@ export function planImport(
     newClasses: [...newClasses].sort((a, b) => a.localeCompare(b, "ko", { numeric: true })),
     newTeachers: [...newTeachers],
   };
+}
+
+/** 새로 넣기에서 지울 칸인지: 섞인 파일이면 전부, 학교급 파일이면 그 학교급 칸만 */
+export function inScope(s: Schedule, classes: SchoolClass[], fileLevel: FileLevel): boolean {
+  return fileLevel === "all" || scheduleLevel(s, classes) === fileLevel;
 }
 
 /** 계획을 실제 id로 바꾼다 (특별실·반·교사를 만든 뒤) */
@@ -373,6 +387,7 @@ export const EXAMPLE_ROWS: SheetRow[] = [
   { day: "월", period: "3", place: "강당", who: "6-1", teacher: "이철수", note: "체육" },
   { day: "월", period: "4", place: "도서관", who: "2-2", teacher: "", note: "도서관 수업" },
   { day: "월", period: "1", place: "컴퓨터실", who: "3·4학년", teacher: "", note: "우선 배정" },
+  { day: "월", period: "2", place: "시청각실", who: "중1-1", teacher: "국어 교사", note: "국어" },
   { day: "화", period: "15:00~16:20", place: "컴퓨터실", who: "방과후", teacher: "코딩 강사", note: "로봇 코딩" },
 ];
 
@@ -383,12 +398,14 @@ export function scheduleToSheetRows(
   classes: SchoolClass[],
   teachers: Teacher[],
   periods: Period[],
+  middle: Period[] = [],
 ): SheetRow[] {
   const name = (list: { id: number; name: string }[], id: number | null) => list.find((x) => x.id === id)?.name ?? "";
   return [...schedules]
     .sort((a, b) => a.weekday - b.weekday || a.startTime.localeCompare(b.startTime))
     .map((s) => {
-      const p = periods.find((x) => x.startTime === s.startTime && x.endTime === s.endTime);
+      const own = periodsFor(scheduleLevel(s, classes), periods, middle);
+      const p = own.find((x) => x.startTime === s.startTime && x.endTime === s.endTime);
       return {
         day: DAY_LABEL[s.weekday] ?? String(s.weekday),
         period: p ? String(p.no) : `${s.startTime}~${s.endTime}`,
@@ -441,9 +458,9 @@ export async function buildWorkbook(rooms: string[], rows: SheetRow[], withGuide
       "1. '시간표' 시트에 한 줄에 한 칸씩 적어요. (요일, 교시, 장소, 반·대상, 교사, 과목·메모)",
       "2. 요일: 월~금 / 교시: 1, 2 … 또는 09:00~09:40",
       "3. 장소: 특별실 이름(과학실, 강당A, 운동장 …). 교실에서 하는 전담 수업은 '교실'이라고 적어요.",
-      "4. 반·대상: 4-1처럼 학년-반. 반이 아니라 '3·4학년', '중등'처럼 적으면 우선 배정 안내로 들어가요.",
+      "4. 반·대상: 4-1처럼 학년-반. 중학교 반은 중1-1처럼 앞에 '중'을 붙여요 (교시가 중등 시정으로 바뀌어요). 반이 아니라 '3·4학년', '중등'처럼 적으면 우선 배정 안내로 들어가요.",
       "   방과후 수업은 반·대상에 '방과후', 교시에 '15:00~16:20'처럼 시각, 교사에 강사 이름(선택), 과목에 프로그램 이름을 적어요. 특별실이면 매주 그 시간이 예약돼요.",
-      "5. 교사: 전담 선생님 이름. 비우면 담임 수업으로 봐요. 처음 보는 이름은 교사로 새로 등록돼요.",
+      "5. 교사: 전담(중학교는 교과) 선생님 이름. 비우면 담임 수업으로 봐요. 처음 보는 이름은 교사로 새로 등록돼요.",
       "6. '특별실' 시트에는 시간표에 없어도 만들어 둘 특별실 이름을 적어요. (선택)",
       "7. 다 적었으면 사이트 관리 → 시간표 파일로 올리기에서 이 파일을 올려요.",
       "",

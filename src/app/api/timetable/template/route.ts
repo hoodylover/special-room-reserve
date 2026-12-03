@@ -1,4 +1,5 @@
 import { currentActor } from "@/lib/auth";
+import { activeMiddle, getSchoolSettings } from "@/lib/school";
 import { getStore } from "@/lib/store";
 import { EXAMPLE_ROWS, buildCsv, buildWorkbook, scheduleToSheetRows } from "@/lib/timetableFile";
 
@@ -25,14 +26,15 @@ export async function GET(req: Request) {
   let name = "기초시간표_양식";
   if (url.searchParams.get("current") === "1") {
     if (!(await currentActor()).isAdmin) return new Response("관리자로 들어와 주세요.", { status: 403 });
-    const [roomList, classes, teachers, periods, schedules] = await Promise.all([
+    const [roomList, classes, teachers, periods, schedules, school] = await Promise.all([
       store.listRooms(),
       store.listClasses(),
       store.listTeachers(),
       store.listPeriods(),
       store.listSchedules(),
+      getSchoolSettings(),
     ]);
-    rows = scheduleToSheetRows(schedules, roomList, classes, teachers, periods);
+    rows = scheduleToSheetRows(schedules, roomList, classes, teachers, periods, activeMiddle(school));
     rooms = roomList.map((r) => r.name);
     name = "기초시간표_현재";
   }

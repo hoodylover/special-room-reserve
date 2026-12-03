@@ -1,7 +1,10 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
+import { LevelTabs } from "@/components/LevelTabs";
+import { LEVEL_COOKIE, parseLevel, periodsFor, scheduleLevel, type Level } from "@/lib/level";
 import { LiveRefresh } from "@/components/LiveRefresh";
 import { SetupNotice } from "@/components/SetupNotice";
-import { afterSchoolSlots, getSchoolSettings, pickPeriod, type PeriodState } from "@/lib/school";
+import { activeMiddle, afterSchoolSlots, getSchoolSettings, pickPeriod, type PeriodState } from "@/lib/school";
 import { load } from "@/lib/store/load";
 import { afterSchoolGrade, afterSchoolWho, isAfterSchool } from "@/lib/store/types";
 import { duringSchool } from "@/lib/afterSchool";
@@ -20,7 +23,7 @@ const subjectOf = (s: Schedule) => s.note || (s.teacherId ? "전담" : "담임 �
 export default async function NowPage({
   searchParams,
 }: {
-  searchParams: Promise<{ day?: string; period?: string; view?: string }>;
+  searchParams: Promise<{ day?: string; period?: string; view?: string; lv?: string }>;
 }) {
   const sp = await searchParams;
   const today = todayInSeoul();
@@ -36,15 +39,22 @@ export default async function NowPage({
       store.listPeriods(),
       store.listSchedules(),
       getSchoolSettings(),
+      cookies().then((c) => c.get(LEVEL_COOKIE)?.value),
     ]),
   );
   if (!loaded.ok) return <SetupNotice problem={loaded.problem} />;
-  const [rooms, classes, teachers, periods, schedules, school] = loaded.data;
+  const [rooms, classes, teachers, elemPeriods, allSchedules, school, levelCookie] = loaded.data;
   const ctx: Ctx = { rooms, classes, teachers };
-  const both = school.mode === "both";
+  const middle = activeMiddle(school);
+  const both = middle.length > 0;
+  // 초중등 모드: 초등 | 중등 중 고른 쪽 반·시정으로 본다 (이 기기에서 마지막에 고른 것 기억)
+  const level: Level = both ? (parseLevel(sp.lv) ?? parseLevel(levelCookie) ?? "elem") : "elem";
+  const periods = periodsFor(level, elemPeriods, middle);
+  const schedules = both ? allSchedules.filter((s) => isAfterSchool(s) || scheduleLevel(s, classes) === level) : allSchedules;
 
-  const elemNow = pickPeriod(periods, now);
-  const midNow = pickPeriod(school.middle, now);
+  const elemNow = pickPeriod(elemPeriods, now);
+  const midNow = pickPeriod(middle, now);
+  const levelNow = level === "mid" ? midNow : elemNow;
   const view = sp.view === "day" ? "day" : "now";
   const chosenDay = Number(sp.day) || (isSchoolDay ? todayWd : 1);
   const wantAfter = sp.period === "after";
@@ -54,13 +64,13 @@ export default async function NowPage({
   const daySchedules = schedules.filter((s) => s.weekday === chosenDay);
   const afterToday = daySchedules.filter(isAfterSchool).sort((a, b) => a.startTime.localeCompare(b.startTime));
   // 지금 보는 교시 (방과후를 고르면 null)
-  const schoolOver = isLive && elemNow.state === "after";
+  const schoolOver = isLive && levelNow.state === "after";
   // 정규 수업이 끝난 뒤: 관리에서 정한 방과후 시간(1부·2부) 중 지금 / 다음
-  const afterSt = schoolOver ? pickPeriod(afterSchoolSlots(school, periods), now) : null;
+  const afterSt = isLive && elemNow.state === "after" ? pickPeriod(afterSchoolSlots(school, elemPeriods), now) : null;
   const period: Period | null = wantAfter
     ? null
     : (periods.find((p) => p.no === chosenNo) ??
-      (isLive && !schoolOver ? elemNow.period : null) ??
+      (isLive && !schoolOver ? levelNow.period : null) ??
       (isLive && schoolOver && afterToday.length ? null : periods[0]) ??
       null);
   const showingAfter = period === null;
@@ -75,11 +85,13 @@ export default async function NowPage({
   // 방과후: 교시를 보고 있으면 그 시간과 겹치는 것, 방과후를 보고 있으면 그날 전부
   const after = period ? afterToday.filter((s) => overlaps(s.startTime, s.endTime, period.startTime, period.endTime)) : afterToday;
 
-  const qs = (o: { day?: number; period?: number | "after"; view?: string }) => {
+  const qs = (o: { day?: number; period?: number | "after"; view?: string; lv?: Level }) => {
     const p = new URLSearchParams();
     if (o.day) p.set("day", String(o.day));
     if (o.period) p.set("period", String(o.period));
     if (o.view === "day") p.set("view", "day");
+    if (both && sp.lv && !o.lv) p.set("lv", level);
+    if (o.lv) p.set("lv", o.lv);
     const s = p.toString();
     return s ? `/now?${s}` : "/now";
   };
@@ -92,8 +104,20 @@ export default async function NowPage({
       <header className="flex flex-wrap items-end justify-between gap-2">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight">지금 전담 수업</h1>
-          <p className="mt-0.5 text-sm text-slate-500">기초 시간표 기준이에요. 목록에 없는 반은 담임 수업이에요.</p>
+          <p className="mt-0.5 text-sm text-slate-500">
+            기초 시간표 기준이에요. 목록에 없는 반은 {level === "mid" ? "교실 수업" : "담임 수업"}이에요.
+          </p>
         </div>
+        {both && (
+          <LevelTabs
+            level={level}
+            hrefs={{
+              elem: qs({ day: sp.day ? chosenDay : undefined, view, lv: "elem" }),
+              mid: qs({ day: sp.day ? chosenDay : undefined, view, lv: "mid" }),
+            }}
+            className="ml-auto"
+          />
+        )}
         <nav className="grid grid-cols-2 gap-1 rounded-xl bg-slate-200/70 p-1 text-sm font-bold" aria-label="보기 방식">
           <Link
             href={qs({ day: sp.day ? chosenDay : undefined, period: sp.period ? (wantAfter ? "after" : chosenNo) : undefined })}
@@ -113,7 +137,7 @@ export default async function NowPage({
       {/* 지금 몇 교시인지 크게 */}
       {isSchoolDay ? (
         <section className={`grid gap-2 ${both ? "grid-cols-2" : ""}`} aria-label="지금 교시">
-          <NowBanner label={both ? "초등" : null} st={elemNow} now={now} tone="elem" afterSt={afterSt} afterNow={schoolOver ? afterToday.filter((s) => s.startTime <= now && now < s.endTime) : []} />
+          <NowBanner label={both ? "초등" : null} st={elemNow} now={now} tone="elem" afterSt={afterSt} afterNow={afterSt ? afterToday.filter((s) => s.startTime <= now && now < s.endTime) : []} />
           {both && <NowBanner label="중등" st={midNow} now={now} tone="mid" afterNow={[]} />}
         </section>
       ) : (
@@ -145,19 +169,20 @@ export default async function NowPage({
           <div className="flex gap-1.5 overflow-x-auto pb-0.5">
             {periods.map((p) => {
               const on = p.no === period?.no;
-              const live = isLive && elemNow.state === "in" && elemNow.period?.no === p.no && chosenDay === todayWd;
+              const mid = level === "mid";
+              const live = isLive && levelNow.state === "in" && levelNow.period?.no === p.no && chosenDay === todayWd;
               return (
                 <Link
                   key={p.no}
                   href={qs({ day: chosenDay, period: p.no })}
                   className={`flex min-w-16 shrink-0 flex-col items-center rounded-xl px-2.5 py-1.5 text-sm font-bold ring-1 ${
-                    on ? "bg-blue-700 text-white ring-blue-700" : "ring-slate-200 hover:bg-slate-50"
+                    on ? (mid ? "bg-indigo-700 text-white ring-indigo-700" : "bg-blue-700 text-white ring-blue-700") : "ring-slate-200 hover:bg-slate-50"
                   }`}
                 >
                   <span>
                     {p.no}교시{live && <span className="ml-1 text-[10px] text-emerald-300">●</span>}
                   </span>
-                  <span className={`text-[11px] font-medium tabular-nums ${on ? "text-blue-100" : "text-slate-400"}`}>{p.startTime}</span>
+                  <span className={`text-[11px] font-medium tabular-nums ${on ? "text-white/75" : "text-slate-400"}`}>{p.startTime}</span>
                 </Link>
               );
             })}
@@ -184,11 +209,12 @@ export default async function NowPage({
         <DayGrid
           day={chosenDay}
           periods={periods}
-          middle={both ? school.middle : []}
+          middle={both && level === "elem" ? middle : []}
+          level={level}
           list={daySchedules}
           after={afterToday}
           ctx={ctx}
-          livePeriod={isLive && chosenDay === todayWd && elemNow.state === "in" ? elemNow.period?.no ?? null : null}
+          livePeriod={isLive && chosenDay === todayWd && levelNow.state === "in" ? levelNow.period?.no ?? null : null}
         />
       ) : (
         <>
@@ -201,7 +227,8 @@ export default async function NowPage({
               ) : (
                 period && (
                   <>
-                    {DAY_LABEL[chosenDay]}요일 <span className="text-blue-700">{period.label}</span>{" "}
+                    {DAY_LABEL[chosenDay]}요일 {both && <span className="text-slate-500">{level === "mid" ? "중등" : "초등"}</span>}{" "}
+                    <span className={level === "mid" ? "text-indigo-700" : "text-blue-700"}>{period.label}</span>{" "}
                     <span className="text-base font-semibold text-slate-500 tabular-nums">
                       {period.startTime}–{period.endTime}
                     </span>
@@ -211,7 +238,7 @@ export default async function NowPage({
             </h2>
             {!showingAfter && lessons.length > 0 && (
               <p className="flex gap-1.5 text-xs font-bold">
-                <span className="rounded-full bg-blue-900 px-2.5 py-1 text-white">전담 {lessons.length}반</span>
+                <span className="rounded-full bg-blue-900 px-2.5 py-1 text-white">{level === "mid" ? "수업" : "전담"} {lessons.length}반</span>
                 <span className="rounded-full bg-blue-100 px-2.5 py-1 text-blue-800">특별실 {inRoom}</span>
                 <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-emerald-800">교실 {lessons.length - inRoom}</span>
               </p>
@@ -389,6 +416,7 @@ function DayGrid({
   day,
   periods,
   middle,
+  level,
   list,
   after,
   ctx,
@@ -397,6 +425,7 @@ function DayGrid({
   day: number;
   periods: Period[];
   middle: Period[];
+  level: Level;
   list: Schedule[];
   after: Schedule[];
   ctx: Ctx;
@@ -441,7 +470,7 @@ function DayGrid({
               return (
                 <tr key={p.no} className={`border-t border-slate-100 ${live ? "bg-blue-50" : ""}`}>
                   <th className={`sticky left-0 z-10 px-2 py-1.5 text-left align-top ${live ? "bg-blue-100" : "bg-white"}`}>
-                    <Link href={`/now?day=${day}&period=${p.no}`} className="block hover:underline">
+                    <Link href={`/now?day=${day}&period=${p.no}${level === "mid" ? "&lv=mid" : ""}`} className="block hover:underline">
                       <span className="flex items-center gap-1 font-extrabold">
                         {p.label}
                         {live && <span className="rounded bg-blue-700 px-1 text-[10px] text-white">지금</span>}

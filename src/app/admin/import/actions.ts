@@ -5,7 +5,8 @@ import { currentActor, hashCode, newTeacherCode } from "@/lib/auth";
 import { forgetScheduled } from "@/lib/schedule";
 import { getStore } from "@/lib/store";
 import { todayInSeoul } from "@/lib/time";
-import { planImport, readTimetableFile, toScheduleInputs, type RawFile } from "@/lib/timetableFile";
+import { activeMiddle, getSchoolSettings } from "@/lib/school";
+import { inScope, planImport, readTimetableFile, toScheduleInputs, type FileLevel, type RawFile } from "@/lib/timetableFile";
 import { DuplicateError } from "@/lib/types";
 
 export interface ImportState {
@@ -15,6 +16,7 @@ export interface ImportState {
     raw: string;
     fileName: string;
     replace: boolean;
+    level: FileLevel;
     count: number;
     lessons: number; // 특별실 수업 (예약 자동 생성)
     classroom: number; // 교실 수업
@@ -40,20 +42,23 @@ const DAY = ["", "월", "화", "수", "목", "금"];
 
 async function existing() {
   const store = getStore();
-  const [rooms, classes, teachers, periods, schedules] = await Promise.all([
+  const [rooms, classes, teachers, periods, schedules, school] = await Promise.all([
     store.listRooms(),
     store.listClasses(),
     store.listTeachers(),
     store.listPeriods(),
     store.listSchedules(),
+    getSchoolSettings(),
   ]);
-  return { rooms, classes, teachers, periods, schedules };
+  return { rooms, classes, teachers, periods, middle: activeMiddle(school), schedules };
 }
 
 export async function importTimetable(_prev: ImportState, form: FormData): Promise<ImportState> {
   if (!(await currentActor()).isAdmin) return { error: "관리자로 들어와 주세요." };
   const step = String(form.get("step") ?? "preview");
   const replace = form.get("replace") === "on" || form.get("replace") === "1";
+  const lv = String(form.get("level") ?? "");
+  const level: FileLevel = lv === "mid" || lv === "elem" ? lv : "all";
 
   if (step === "preview") {
     const file = form.get("file");
@@ -77,12 +82,13 @@ export async function importTimetable(_prev: ImportState, form: FormData): Promi
     }
     if (raw.rows.length === 0 && raw.rooms.length === 0) return { error: "파일에 시간표 줄이 없어요." };
     const ex = await existing();
-    const plan = planImport(raw, ex, replace);
+    const plan = planImport(raw, ex, replace, level);
     return {
       preview: {
         raw: JSON.stringify(raw),
         fileName,
         replace,
+        level,
         count: plan.rows.length,
         lessons: plan.rows.filter((r) => r.roomName && r.className).length,
         classroom: plan.rows.filter((r) => !r.roomName).length,
@@ -115,7 +121,7 @@ export async function importTimetable(_prev: ImportState, form: FormData): Promi
   const store = getStore();
   try {
     let ex = await existing();
-    const plan = planImport(raw, ex, replace);
+    const plan = planImport(raw, ex, replace, level);
 
     for (const name of plan.newRooms) {
       try {
@@ -146,7 +152,20 @@ export async function importTimetable(_prev: ImportState, form: FormData): Promi
     }
 
     ex = await existing();
-    if (replace) await store.clearSchedules(todayInSeoul());
+    if (replace && level === "all") await store.clearSchedules(todayInSeoul());
+    else if (replace) {
+      // 학교급 파일: 그 학교급 칸만 지운다 (중학교 파일을 올려도 초등 시간표는 그대로)
+      const today = todayInSeoul();
+      const gone = ex.schedules.filter((x) => inScope(x, ex.classes, level));
+      for (let i = 0; i < gone.length; i += 10) {
+        await Promise.all(
+          gone.slice(i, i + 10).map(async (s) => {
+            await store.deleteFutureScheduled(s.id, today);
+            await store.deleteSchedule(s.id);
+          }),
+        );
+      }
+    }
     const inputs = toScheduleInputs(plan, ex.rooms, ex.classes, ex.teachers);
     await store.createSchedules(inputs);
     forgetScheduled();
