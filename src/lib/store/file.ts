@@ -24,6 +24,8 @@ interface TeacherRow {
   id: number;
   name: string;
   codeHash: string;
+  schoolLevel?: "elem" | "mid" | null;
+  isAdmin?: boolean;
   createdAt: string;
 }
 
@@ -148,7 +150,13 @@ function assertNoOverlap(
 }
 
 const byTime = (a: Reservation, b: Reservation) => a.startTime.localeCompare(b.startTime);
-const publicTeacher = ({ id, name, createdAt }: TeacherRow) => ({ id, name, createdAt });
+const publicTeacher = ({ id, name, createdAt, schoolLevel, isAdmin }: TeacherRow) => ({
+  id,
+  name,
+  createdAt,
+  schoolLevel: schoolLevel ?? null,
+  isAdmin: Boolean(isAdmin),
+});
 
 export const fileStore: Store = {
   async listRooms() {
@@ -183,10 +191,10 @@ export const fileStore: Store = {
   async listTeachers() {
     return (await load()).teachers.map(publicTeacher).sort((a, b) => a.name.localeCompare(b.name, "ko"));
   },
-  createTeacher(name, codeHash) {
+  createTeacher(name, codeHash, extra) {
     return mutate((db) => {
       if (db.teachers.some((t) => t.codeHash === codeHash)) throw new DuplicateError("코드가 겹쳐요.");
-      const row = { id: ++db.seq.teacher, name, codeHash, createdAt: new Date().toISOString() };
+      const row = { id: ++db.seq.teacher, name, codeHash, createdAt: new Date().toISOString(), ...extra };
       db.teachers.push(row);
       return publicTeacher(row);
     });
@@ -200,6 +208,9 @@ export const fileStore: Store = {
       }
       Object.assign(t, patch);
     });
+  },
+  async hasTeacherExtras() {
+    return true;
   },
   relabelTeacherReservations(teacherId, oldName, newName) {
     return mutate((db) => {

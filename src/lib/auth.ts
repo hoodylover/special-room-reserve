@@ -21,7 +21,10 @@ export function newTeacherCode(): string {
 
 export interface Actor {
   teacher: Teacher | null;
+  /** 관리 화면을 쓸 수 있음: 최고 관리자(관리자 코드) 또는 관리자 권한을 받은 교사 */
   isAdmin: boolean;
+  /** 최고 관리자 (관리자 코드로 들어옴). 관리자 권한 주기·회수는 최고 관리자만 */
+  isOwner?: boolean;
 }
 
 export async function adminConfigured(): Promise<boolean> {
@@ -47,9 +50,9 @@ export async function isAdminCode(code: string): Promise<boolean> {
 export async function actorFromCode(code: string): Promise<Actor | null> {
   const c = code.trim();
   if (!c) return null;
-  if (await isAdminCode(c)) return { teacher: null, isAdmin: true };
+  if (await isAdminCode(c)) return { teacher: null, isAdmin: true, isOwner: true };
   const teacher = await getStore().findTeacherByCodeHash(hashCode(c));
-  return teacher ? { teacher, isAdmin: false } : null;
+  return teacher ? { teacher, isAdmin: Boolean(teacher.isAdmin), isOwner: false } : null;
 }
 
 /** 이 브라우저에 로그인된 사람 */
@@ -61,7 +64,8 @@ export async function currentActor(): Promise<Actor> {
     t ? getStore().findTeacherByCodeHash(t) : Promise.resolve(null),
     a ? adminHash() : Promise.resolve(null),
   ]);
-  return { teacher, isAdmin: Boolean(a && adminH && a === adminH) };
+  const isOwner = Boolean(a && adminH && a === adminH);
+  return { teacher, isAdmin: isOwner || Boolean(teacher?.isAdmin), isOwner };
 }
 
 export async function signInTeacher(code: string): Promise<Teacher | null> {

@@ -27,7 +27,14 @@ import {
   saveShared,
   savePeriods,
   setClassTeacher,
+  setTeacherAdmin,
+  setTeacherLevel,
+  saveSignupOpen,
+  approveSignup,
+  rejectSignup,
 } from "./actions";
+import { listRequests, signupOpen } from "@/lib/signup";
+import { SCHOOL_LEVEL_LABEL } from "@/lib/teacherFile";
 import { SubmitButton } from "@/components/SubmitButton";
 import { AdminLoginForm, ReissueButton, SetupForm, TeacherAdder } from "./forms";
 
@@ -57,7 +64,7 @@ export default async function AdminPage() {
   const loaded = await load(async (store) => {
     const [configured, actor] = await Promise.all([adminConfigured(), currentActor()]);
     if (!configured || !actor.isAdmin) return { configured, isAdmin: false as const };
-    const [rooms, teachers, classes, periods, schedules, checkin, school, calendar] = await Promise.all([
+    const [rooms, teachers, classes, periods, schedules, checkin, school, calendar, requests, signup, extras] = await Promise.all([
       store.listRooms(),
       store.listTeachers(),
       store.listClasses(),
@@ -66,8 +73,26 @@ export default async function AdminPage() {
       getCheckinSettings(),
       getSchoolSettings(),
       getCalendar(),
+      listRequests(),
+      signupOpen(),
+      store.hasTeacherExtras(),
     ]);
-    return { configured, isAdmin: true as const, rooms, teachers, classes, periods, schedules, checkin, school, calendar };
+    return {
+      configured,
+      isAdmin: true as const,
+      isOwner: Boolean(actor.isOwner),
+      rooms,
+      teachers,
+      classes,
+      periods,
+      schedules,
+      checkin,
+      school,
+      calendar,
+      requests,
+      signup,
+      extras,
+    };
   });
   if (!loaded.ok) return <SetupNotice problem={loaded.problem} />;
   const d = loaded.data;
@@ -87,12 +112,17 @@ export default async function AdminPage() {
     return (
       <main className="mx-auto max-w-sm space-y-4">
         <h1 className="text-2xl font-extrabold tracking-tight">관리</h1>
+
         <AdminLoginForm />
+        <p className="text-xs text-slate-500">
+          최고 관리자에게 관리자 권한을 받은 선생님은 관리자 코드 없이 <Link href="/login?next=/admin" className="font-semibold text-blue-700">교사 코드로 들어오면</Link> 이 화면을 쓸 수 있어요.
+        </p>
       </main>
     );
   }
 
-  const { rooms, teachers, classes, periods, schedules, checkin, school, calendar } = d;
+  const { rooms, teachers, classes, periods, schedules, checkin, school, calendar, requests, signup, extras, isOwner } = d;
+  const admins = teachers.filter((t) => t.isAdmin);
   const today = todayInSeoul();
   const futureEvents = calendar.events.filter((e) => e.to >= today);
   const pastEvents = calendar.events.length - futureEvents.length;
@@ -117,6 +147,19 @@ export default async function AdminPage() {
   return (
     <main className="space-y-4">
       <h1 className="text-2xl font-extrabold tracking-tight">관리</h1>
+
+      {!extras && (
+        <div className="rounded-2xl bg-amber-50 p-4 text-sm text-amber-900 ring-1 ring-amber-300">
+          <b className="block">교사 학교급·관리자 권한을 쓰려면 SQL을 한 번 실행해 주세요.</b>
+          Supabase → SQL Editor에 저장소의 <code>supabase/migrations/006_teacher_level_admin.sql</code> 내용을 붙여넣고 Run을 눌러요. 그 전에도 교사 등록과 가입 승인은 돼요.
+        </div>
+      )}
+
+      {requests.length > 0 && (
+        <a href="#signup" className="block rounded-2xl bg-amber-100 p-4 font-bold text-amber-900 ring-1 ring-amber-300 hover:bg-amber-200">
+          승인을 기다리는 가입 신청 {requests.length}건 →
+        </a>
+      )}
 
       {schedules.length === 0 && (
         <Link href="/admin/import" className="block rounded-2xl bg-blue-700 p-4 text-white shadow-sm hover:bg-blue-800">
@@ -179,31 +222,168 @@ export default async function AdminPage() {
         <p className="text-sm text-slate-600">
           교사마다 6자리 코드가 생겨요. 선생님은 이 코드로 들어와 자기 예약만 고치거나 취소할 수 있어요.
         </p>
+        <Link href="/admin/teachers" className="block rounded-xl bg-blue-700 p-3 text-white hover:bg-blue-800">
+          <b className="block">양식 파일로 한꺼번에 등록 →</b>
+          <span className="text-sm">엑셀에 이름·학교급·담임 반을 적어 올리면 코드가 한 번에 만들어져요.</span>
+        </Link>
+        <details className="rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200">
+          <summary className="cursor-pointer text-sm font-semibold text-slate-700">몇 명만 직접 추가하기</summary>
+          <div className="mt-2">
+            <TeacherAdder />
+          </div>
+        </details>
         <p className="text-xs text-slate-500">
           개인정보가 걱정되면 실명 대신 &lsquo;과학 전담&rsquo;, &lsquo;5-1 담임&rsquo;처럼 바꿔 저장해도 돼요. 시간표, 지금 전담 수업, 이미 만든 예약에 모두 반영돼요.
           교사 코드는 그대로예요. 예전 시간표 파일을 다시 올리면 파일 속 이름으로 교사가 새로 생기니, 파일 속 이름도 같이 바꿔 주세요.
+          학교급을 정해 두면 그 선생님이 들어왔을 때 초등·중등 화면이 알맞게 먼저 보여요.
         </p>
-        <TeacherAdder />
         <ul className="divide-y divide-slate-100">
-          {teachers.map((t) => (
-            <li key={t.id} className={ROW}>
-              <form action={renameTeacher} className={ROW_FORM}>
-                <input type="hidden" name="id" value={t.id} />
-                <input name="name" defaultValue={t.name} maxLength={40} className={ROW_INPUT} aria-label="교사 이름" />
-                <SubmitButton className={SAVE}>저장</SubmitButton>
-              </form>
-              <div className={ROW_ACTIONS}>
-                <ReissueButton id={t.id} name={t.name} />
-                <form action={deleteTeacher}>
+          {teachers.map((t) => {
+            const locked = Boolean(t.isAdmin) && !isOwner;
+            return (
+              <li key={t.id} className={ROW}>
+                <form action={renameTeacher} className={ROW_FORM}>
                   <input type="hidden" name="id" value={t.id} />
-                  <SubmitButton className={DEL} pendingText="삭제 중" doneText={null}>
-                    삭제
+                  <input name="name" defaultValue={t.name} maxLength={40} className={ROW_INPUT} aria-label="교사 이름" disabled={locked} />
+                  {!locked && <SubmitButton className={SAVE}>저장</SubmitButton>}
+                </form>
+                <div className={ROW_ACTIONS}>
+                  {t.isAdmin && <span className="rounded-full bg-violet-100 px-2 py-0.5 text-xs font-bold text-violet-800">관리자</span>}
+                  {extras && (
+                    <form action={setTeacherLevel} className="flex items-center gap-1">
+                      <input type="hidden" name="id" value={t.id} />
+                      <select
+                        name="schoolLevel"
+                        defaultValue={t.schoolLevel ?? ""}
+                        className="field h-9 w-24 py-0 text-sm"
+                        aria-label={`${t.name} 학교급`}
+                      >
+                        <option value="">학교급?</option>
+                        <option value="elem">초등</option>
+                        <option value="mid">중등</option>
+                      </select>
+                      <SubmitButton className="btn-sm btn-outline" pendingText="…" doneText="✓">
+                        저장
+                      </SubmitButton>
+                    </form>
+                  )}
+                  {!locked && <ReissueButton id={t.id} name={t.name} />}
+                  {!locked && (
+                    <form action={deleteTeacher}>
+                      <input type="hidden" name="id" value={t.id} />
+                      <SubmitButton className={DEL} pendingText="삭제 중" doneText={null}>
+                        삭제
+                      </SubmitButton>
+                    </form>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </Card>
+
+      <Card id="signup" title="교사 가입 신청">
+        <form action={saveSignupOpen} className="flex flex-wrap items-center gap-2">
+          <input type="hidden" name="open" value={signup ? "0" : "1"} />
+          <span className={`rounded-full px-3 py-1 text-sm font-bold ${signup ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>
+            {signup ? "신청 받는 중" : "신청 닫힘"}
+          </span>
+          <SubmitButton className="btn-sm btn-outline" pendingText="바꾸는 중" doneText={null}>
+            {signup ? "신청 닫기" : "신청 받기"}
+          </SubmitButton>
+        </form>
+        <p className="text-sm text-slate-600">
+          명단에 없는 선생님은 로그인 화면의 <b>&lsquo;가입 신청하기&rsquo;</b>(주소 <code>/signup</code>)에서 이름과 학교급을 적어 신청해요.
+          신청하면 바로 코드가 나오고, 여기서 승인해야 그 코드로 들어올 수 있어요. 명단을 다 올렸다면 신청을 닫아 둬도 돼요.
+        </p>
+        {requests.length === 0 ? (
+          <p className="text-sm text-slate-500">기다리는 신청이 없어요.</p>
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {requests.map((r) => (
+              <li key={r.id} className={ROW}>
+                <form action={approveSignup} className="flex min-w-[15rem] flex-1 flex-wrap items-center gap-2">
+                  <input type="hidden" name="id" value={r.id} />
+                  <input name="name" defaultValue={r.name} maxLength={40} className={ROW_INPUT} aria-label="이름 (고쳐서 승인할 수 있어요)" />
+                  <select name="schoolLevel" defaultValue={r.schoolLevel ?? ""} className="field h-9 w-24 py-0 text-sm" aria-label="학교급">
+                    <option value="">학교급?</option>
+                    <option value="elem">초등</option>
+                    <option value="mid">중등</option>
+                  </select>
+                  {r.note && <span className="text-sm text-slate-600">{r.note}</span>}
+                  <span className="text-xs text-slate-400">{r.createdAt.slice(5, 10).replace("-", "/")} 신청</span>
+                  <SubmitButton className="btn-sm bg-emerald-600 text-white hover:bg-emerald-700" pendingText="승인 중" doneText={null}>
+                    승인
                   </SubmitButton>
                 </form>
-              </div>
-            </li>
-          ))}
-        </ul>
+                <form action={rejectSignup} className={ROW_ACTIONS}>
+                  <input type="hidden" name="id" value={r.id} />
+                  <SubmitButton className={DEL} pendingText="거절 중" doneText={null}>
+                    거절
+                  </SubmitButton>
+                </form>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+
+      <Card id="admins" title="관리자 권한">
+        <p className="text-sm text-slate-600">
+          최고 관리자(관리자 코드를 가진 사람)는 그대로이고, 등록된 선생님 몇 분께 관리자 권한을 줄 수 있어요. 권한을 받은 선생님은 자기 교사 코드로 들어와 이 관리 화면을 함께 써요 (가입 승인, 교사 등록, 시간표 등).
+          관리자 권한을 주고 거두는 일과 다른 관리자 선생님의 코드·이름 바꾸기는 최고 관리자만 해요.
+        </p>
+        {!extras ? (
+          <p className="text-sm text-amber-800">위 안내대로 SQL을 먼저 실행하면 쓸 수 있어요.</p>
+        ) : (
+          <>
+            <ul className="divide-y divide-slate-100">
+              {admins.length === 0 && <li className="py-2 text-sm text-slate-500">아직 관리자 권한을 받은 선생님이 없어요.</li>}
+              {admins.map((t) => (
+                <li key={t.id} className={ROW}>
+                  <span className="flex-1 font-semibold">
+                    {t.name}
+                    {t.schoolLevel && <span className="ml-2 text-xs font-normal text-slate-500">{SCHOOL_LEVEL_LABEL[t.schoolLevel]}</span>}
+                  </span>
+                  {isOwner && (
+                    <form action={setTeacherAdmin}>
+                      <input type="hidden" name="id" value={t.id} />
+                      <input type="hidden" name="on" value="0" />
+                      <SubmitButton className={DEL} pendingText="거두는 중" doneText={null}>
+                        권한 거두기
+                      </SubmitButton>
+                    </form>
+                  )}
+                </li>
+              ))}
+            </ul>
+            {isOwner ? (
+              teachers.some((t) => !t.isAdmin) && (
+                <form action={setTeacherAdmin} className="flex flex-wrap items-center gap-2">
+                  <input type="hidden" name="on" value="1" />
+                  <select name="id" className="field h-10 max-w-xs flex-1" aria-label="관리자 권한을 줄 선생님" required defaultValue="">
+                    <option value="" disabled>
+                      선생님 고르기
+                    </option>
+                    {teachers
+                      .filter((t) => !t.isAdmin)
+                      .map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                        </option>
+                      ))}
+                  </select>
+                  <SubmitButton className="btn-primary" pendingText="주는 중" doneText={null}>
+                    관리자 권한 주기
+                  </SubmitButton>
+                </form>
+              )
+            ) : (
+              <p className="text-xs text-slate-500">권한을 주고 거두려면 관리자 코드로 들어와 주세요.</p>
+            )}
+          </>
+        )}
       </Card>
 
       <Card id="classes" title="반과 담임" step={3}>

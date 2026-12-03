@@ -1,5 +1,6 @@
 "use server";
 
+import { findRequestByCode } from "@/lib/signup";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { actorFromCode, actorLabel, canManage, currentActor, signInTeacher, signOut, type Actor } from "@/lib/auth";
@@ -84,7 +85,10 @@ export async function login(_prev: { error?: string }, form: FormData): Promise<
   const next = safeReturn(form.get("next"), "/");
   if (!/^\d{4,8}$/.test(code)) return { error: "숫자 코드를 입력해 주세요." };
   const teacher = await signInTeacher(code);
-  if (!teacher) return { error: "코드가 맞지 않아요. 관리자에게 받은 코드를 확인해 주세요." };
+  if (!teacher) {
+    if (await findRequestByCode(code)) return { error: "아직 관리자 승인 전이에요. 승인되면 이 코드로 들어올 수 있어요." };
+    return { error: "코드가 맞지 않아요. 관리자에게 받은 코드를 확인해 주세요." };
+  }
   redirect(withNotice(next, `${teacher.name} 선생님, 반가워요.`));
 }
 

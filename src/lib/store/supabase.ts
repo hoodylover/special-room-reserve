@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { normalizeTime } from "../time";
 import {
   ConflictError,
+  MissingColumnError,
   DuplicateError,
   NotFoundError,
   StateError,
@@ -19,7 +20,7 @@ import {
 import { BLOCKING, TRANSITIONS, isRoomLesson, relabel, statusPatchFor, type Store } from "./types";
 
 type RoomRow = { id: number; name: string; created_by: string | null; created_at: string; updated_at: string };
-type TeacherRow = { id: number; name: string; created_at: string };
+type TeacherRow = { id: number; name: string; created_at: string; school_level?: string | null; is_admin?: boolean | null };
 type ClassRow = { id: number; name: string; teacher_id: number | null };
 type PeriodRow = { no: number; label: string; start_time: string; end_time: string };
 type ScheduleRow = {
@@ -93,7 +94,21 @@ const toRoom = (r: RoomRow): Room => ({
   createdAt: r.created_at,
   updatedAt: r.updated_at,
 });
-const toTeacher = (r: TeacherRow): Teacher => ({ id: r.id, name: r.name, createdAt: r.created_at });
+const toTeacher = (r: TeacherRow): Teacher => ({
+  id: r.id,
+  name: r.name,
+  createdAt: r.created_at,
+  schoolLevel: r.school_level === "elem" || r.school_level === "mid" ? r.school_level : null,
+  isAdmin: Boolean(r.is_admin),
+});
+/** migration 006 칸 (school_level, is_admin). 아직 SQL을 안 돌렸으면 이 칸은 빼고 저장한다. */
+function teacherExtraRow(extra: { schoolLevel?: "elem" | "mid" | null; isAdmin?: boolean } | undefined) {
+  const row: Record<string, unknown> = {};
+  if (extra?.schoolLevel !== undefined) row.school_level = extra.schoolLevel;
+  if (extra?.isAdmin !== undefined) row.is_admin = extra.isAdmin;
+  return row;
+}
+const TEACHER_COLS = "*"; // code_hash도 오지만 toTeacher에서 버린다. 006 전후 모두 동작
 const toClass = (r: ClassRow): SchoolClass => ({ id: r.id, name: r.name, teacherId: r.teacher_id });
 const toPeriod = (r: PeriodRow): Period => ({
   no: r.no,
@@ -171,7 +186,13 @@ function toRow(patch: ReservationPatch): Record<string, unknown> {
 }
 
 /** Postgres 오류를 앱 오류로 바꾼다. 23P01 = exclusion constraint(시간 겹침), 23505 = unique */
+/** 아직 없는 칸 (SQL 파일을 안 돌린 경우) */
+function isMissingColumn(error: { code?: string; message: string }) {
+  return error.code === "42703" || error.code === "PGRST204";
+}
+
 function raise(error: { code?: string; message: string }): never {
+  if (isMissingColumn(error)) throw new MissingColumnError();
   if (error.code === "23P01") throw new ConflictError();
   if (error.code === "23505") throw new DuplicateError();
   throw Object.assign(new Error(error.message), { code: error.code });
@@ -224,21 +245,20 @@ export function createSupabaseStore(url: string, key: string): Store {
     deleteRoom: (id) => ok(db.from("rooms").delete().eq("id", id)),
 
     async listTeachers() {
-      const { data, error } = await db.from("teachers").select("id,name,created_at").order("name");
+      const { data, error } = await db.from("teachers").select(TEACHER_COLS).order("name");
       if (error) raise(error);
       return (data as TeacherRow[]).map(toTeacher);
     },
-    async createTeacher(name, codeHash) {
-      const { data, error } = await db
-        .from("teachers")
-        .insert({ name, code_hash: codeHash })
-        .select("id,name,created_at")
-        .single();
+    async createTeacher(name, codeHash, extra) {
+      const insert = (row: Record<string, unknown>) => db.from("teachers").insert(row).select(TEACHER_COLS).single();
+      const extraRow = teacherExtraRow(extra);
+      let { data, error } = await insert({ name, code_hash: codeHash, ...extraRow });
+      if (error && isMissingColumn(error) && Object.keys(extraRow).length) ({ data, error } = await insert({ name, code_hash: codeHash }));
       if (error) raise(error);
       return toTeacher(data as TeacherRow);
     },
     updateTeacher(id, patch) {
-      const row: Record<string, string> = {};
+      const row: Record<string, unknown> = teacherExtraRow(patch);
       if (patch.name) row.name = patch.name;
       if (patch.codeHash) row.code_hash = patch.codeHash;
       return ok(db.from("teachers").update(row).eq("id", id));
@@ -269,10 +289,16 @@ export function createSupabaseStore(url: string, key: string): Store {
       await ok(db.from("reservations").update({ created_by: newName }).eq("teacher_id", teacherId).eq("created_by", oldName));
       return n;
     },
+    async hasTeacherExtras() {
+      const { error } = await db.from("teachers").select("school_level,is_admin").limit(1);
+      if (error && isMissingColumn(error)) return false;
+      if (error) raise(error);
+      return true;
+    },
     async findTeacherByCodeHash(codeHash) {
       const { data, error } = await db
         .from("teachers")
-        .select("id,name,created_at")
+        .select(TEACHER_COLS)
         .eq("code_hash", codeHash)
         .maybeSingle();
       if (error) raise(error);

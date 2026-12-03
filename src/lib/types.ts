@@ -23,6 +23,10 @@ export interface Teacher {
   name: string;
   schoolLevel?: "elem" | "mid" | null; // 초등·중등 선생님 (teachers.school_level). 없으면 담임 반·시간표로 짐작
   createdAt: string;
+  /** 학교급: 초등(elem)·중등(mid). null이면 모름 (담임 반·시간표로 짐작) */
+  schoolLevel?: "elem" | "mid" | null;
+  /** 최고 관리자가 준 관리자 권한 */
+  isAdmin?: boolean;
 }
 
 /** 반 */
@@ -144,6 +148,14 @@ export class ConflictError extends Error {
   constructor(message = "같은 특별실에 시간이 겹치는 예약이 있어요.") {
     super(message);
     this.name = "ConflictError";
+  }
+}
+
+/** 새 SQL(migration)을 아직 실행하지 않아 DB에 칸이 없다 */
+export class MissingColumnError extends Error {
+  constructor(message = "DB에 새 칸이 아직 없어요. 관리 화면 안내대로 SQL을 먼저 실행해 주세요.") {
+    super(message);
+    this.name = "MissingColumnError";
   }
 }
 
