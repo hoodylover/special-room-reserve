@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { actorFromCode, actorLabel, canManage, currentActor, signInTeacher, signOut, type Actor } from "@/lib/auth";
 import { blockedOn, getCalendar } from "@/lib/calendar";
+import { lessonClashes, throwIfClash } from "@/lib/occupancy";
 import { MAX_WEEKS, sameSeries } from "@/lib/series";
 import { ensureScheduled } from "@/lib/schedule";
 import { roomNow } from "@/lib/status";
@@ -125,6 +126,9 @@ export async function saveReservation(_prev: FormState, form: FormData): Promise
       const current = before;
       if (!current) throw new NotFoundError();
       if (!canManage(current, actor)) throw new AuthError();
+      // 아직 예약으로 안 만들어진 날의 시간표·방과후 수업 위로 옮기지 않게
+      const moved = current.roomId !== input.roomId || current.useDate !== input.useDate || current.startTime !== input.startTime || current.endTime !== input.endTime;
+      if (moved) throwIfClash((await lessonClashes(input.roomId, [input.useDate], input.startTime, input.endTime, current.id)).get(input.useDate));
       await store.updateReservation(Number(idRaw), { ...input, roleLabel: current.roleLabel });
       notice = "예약을 수정했어요.";
     } else {
@@ -146,7 +150,10 @@ export async function saveReservation(_prev: FormState, form: FormData): Promise
         teacherId: actor.teacher?.id ?? null,
         source: "manual" as const,
       };
+      // 시간표·방과후 고정 수업은 그날 화면을 열 때 예약으로 만들어져서, 먼 날은 아직 없을 수 있어요. 미리 확인해요.
+      const lessons = await lessonClashes(input.roomId, dates, input.startTime, input.endTime);
       if (dates.length === 1) {
+        throwIfClash(lessons.get(input.useDate));
         await store.createReservation(base);
       } else {
         const made: string[] = [];
@@ -155,6 +162,10 @@ export async function saveReservation(_prev: FormState, form: FormData): Promise
         for (const d of dates) {
           if (blockedOn(calendar, d) && !actor.isAdmin) {
             closed.push(shortDate(d));
+            continue;
+          }
+          if (lessons.has(d)) {
+            clash.push(shortDate(d));
             continue;
           }
           try {
@@ -244,6 +255,7 @@ export async function claimWait(form: FormData) {
     if (blockingFor({ ...w, startTime: start }, list).length > 0) {
       throw new ConflictError("아쉽게도 다른 선생님이 먼저 예약했어요. 대기는 그대로 두었어요.");
     }
+    throwIfClash((await lessonClashes(w.roomId, [w.date], start, w.endTime)).get(w.date));
     await store.createReservation({
       roomId: w.roomId,
       useDate: w.date,
