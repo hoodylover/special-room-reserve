@@ -21,7 +21,6 @@ export interface Room {
 export interface Teacher {
   id: number;
   name: string;
-  schoolLevel?: "elem" | "mid" | null; // 초등·중등 선생님 (teachers.school_level). 없으면 담임 반·시간표로 짐작
   createdAt: string;
   /** 학교급: 초등(elem)·중등(mid). null이면 모름 (담임 반·시간표로 짐작) */
   schoolLevel?: "elem" | "mid" | null;
