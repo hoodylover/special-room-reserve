@@ -3,7 +3,8 @@ import { LiveRefresh } from "@/components/LiveRefresh";
 import { SetupNotice } from "@/components/SetupNotice";
 import { afterSchoolSlots, getSchoolSettings, pickPeriod, type PeriodState } from "@/lib/school";
 import { load } from "@/lib/store/load";
-import { afterSchoolWho, isAfterSchool } from "@/lib/store/types";
+import { afterSchoolGrade, afterSchoolWho, isAfterSchool } from "@/lib/store/types";
+import { duringSchool } from "@/lib/afterSchool";
 import { nowTimeInSeoul, overlaps, todayInSeoul, toMinutes, weekdayOf } from "@/lib/time";
 import { SUBJECT_BAR, SUBJECT_COLORS, colorIndex, gradeBadge } from "@/lib/subjectColors";
 import type { Period, Room, Schedule, SchoolClass, Teacher } from "@/lib/types";
@@ -401,12 +402,14 @@ function DayGrid({
   ctx: Ctx;
   livePeriod: number | null;
 }) {
-  const regular = list.filter((s) => !isAfterSchool(s));
+  // 5·6교시처럼 정규 교시에 하는 방과후는 표 안에, 정규 수업이 끝난 뒤 방과후는 표 아래에
+  const regular = list.filter((s) => !isAfterSchool(s) || duringSchool(s, periods));
+  const afterOnly = after.filter((s) => !duringSchool(s, periods));
   const usedRooms = ctx.rooms.filter((r) => regular.some((s) => s.roomId === r.id));
-  const hasClassroom = regular.some((s) => s.classId && !s.roomId);
+  const hasClassroom = regular.some((s) => (s.classId || isAfterSchool(s)) && !s.roomId);
   const cols: { key: string; label: string; match: (s: Schedule) => boolean }[] = [
     ...usedRooms.map((r) => ({ key: `r${r.id}`, label: r.name, match: (s: Schedule) => s.roomId === r.id })),
-    ...(hasClassroom ? [{ key: "class", label: "교실", match: (s: Schedule) => !s.roomId && s.classId !== null }] : []),
+    ...(hasClassroom ? [{ key: "class", label: "교실", match: (s: Schedule) => !s.roomId && (s.classId !== null || isAfterSchool(s)) }] : []),
   ];
   if (cols.length === 0 && after.length === 0)
     return <p className="rounded-2xl bg-white p-6 text-center text-slate-500 ring-1 ring-slate-200">{DAY_LABEL[day]}요일에는 전담 수업이 없어요.</p>;
@@ -460,6 +463,13 @@ function DayGrid({
                     return (
                       <td key={c.key} className="p-1 align-top">
                         {cell.map((s) => {
+                          if (isAfterSchool(s))
+                            return (
+                              <p key={s.id} className="mb-1 rounded-md bg-orange-100 px-1.5 py-1 ring-1 ring-inset ring-orange-300">
+                                <b className="block truncate text-[13px] leading-tight text-orange-900">{s.note || "방과후"}</b>
+                                <span className="block truncate text-[11px] font-semibold leading-tight text-orange-700">방과후{afterSchoolGrade(s.target) && ` · ${afterSchoolGrade(s.target)}`}</span>
+                              </p>
+                            );
                           if (!s.classId)
                             return (
                               <p key={s.id} className="mb-1 truncate rounded-md bg-amber-50 px-1.5 py-1 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200">
@@ -483,11 +493,11 @@ function DayGrid({
           </tbody>
         </table>
       </div>
-      {after.length > 0 && (
+      {afterOnly.length > 0 && (
         <section className="space-y-2">
-          <h3 className="text-sm font-bold text-orange-700">방과후 ({after.length})</h3>
+          <h3 className="text-sm font-bold text-orange-700">방과후 ({afterOnly.length})</h3>
           <ul className="grid grid-cols-1 gap-2.5 min-[420px]:grid-cols-2 md:grid-cols-3">
-            {after.map((s) => (
+            {afterOnly.map((s) => (
               <AfterCard key={s.id} s={s} ctx={ctx} live={false} />
             ))}
           </ul>
