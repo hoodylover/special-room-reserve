@@ -169,6 +169,133 @@ function Field({
   );
 }
 
+/**
+ * 그날 모든 특별실 × 교시 한 판. 찬 칸은 누가 쓰는지, 빈 칸은 누르면 그 특별실·교시로 채운다.
+ * 같은 특별실의 다른 빈 칸을 이어서 누르면 처음~끝으로 늘린다.
+ */
+function DayBoard({
+  date,
+  rooms,
+  periods,
+  slots,
+  loading,
+  roomId,
+  start,
+  end,
+  onPick,
+  levelSwitch,
+}: {
+  date: string;
+  rooms: Room[];
+  periods: Period[];
+  slots: BusySlot[];
+  loading: boolean;
+  roomId: number;
+  start: string;
+  end: string;
+  onPick: (roomId: number, start: string, end: string) => void;
+  levelSwitch?: React.ReactNode;
+}) {
+  if (periods.length === 0 || rooms.length === 0) return null;
+  const day = slots.filter((b) => b.date === date);
+  const takenBy = (room: number, p: Period) => day.filter((b) => b.roomId === room && overlaps(b.startTime, b.endTime, p.startTime, p.endTime));
+  const chosen = (room: number, p: Period) => room === roomId && Boolean(start && end) && p.startTime >= start && p.endTime <= end;
+
+  const pick = (room: number, p: Period) => {
+    // 같은 특별실에 이미 고른 칸이 있으면 사이 교시까지 이어서 (사이에 찬 칸이 없을 때만)
+    if (room === roomId && start && end && start < end) {
+      const lo = periods.find((x) => x.startTime === start);
+      const hi = [...periods].reverse().find((x) => x.endTime === end);
+      if (lo && hi && !(p.startTime >= start && p.endTime <= end)) {
+        const from = p.no < lo.no ? p : lo;
+        const to = p.no > hi.no ? p : hi;
+        const span = periods.filter((x) => x.no >= from.no && x.no <= to.no);
+        if (span.every((x) => takenBy(room, x).length === 0)) return onPick(room, from.startTime, to.endTime);
+      }
+    }
+    onPick(room, p.startTime, p.endTime);
+  };
+
+  return (
+    <div className="space-y-2 rounded-xl bg-slate-50 px-3 py-2.5 ring-1 ring-slate-200">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-bold text-slate-700">🗓️ {formatDateKo(date).slice(5)} 특별실 한눈에 보기</p>
+        {levelSwitch}
+      </div>
+      <div className="-mx-1 overflow-x-auto px-1 pb-1">
+        <table className="w-full border-separate border-spacing-0.5 text-xs">
+          <thead>
+            <tr>
+              <th className="sticky left-0 z-10 bg-slate-50" />
+              {periods.map((p) => (
+                <th key={p.no} className="min-w-11 px-0.5 font-bold text-slate-600">
+                  {p.no}교시
+                  <span className="block text-[10px] font-medium tabular-nums text-slate-400">{p.startTime}</span>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rooms.map((r) => (
+              <tr key={r.id}>
+                <th scope="row" className={`sticky left-0 z-10 max-w-20 truncate bg-slate-50 pr-1 text-left font-bold ${r.id === roomId ? "text-blue-700" : "text-slate-700"}`}>
+                  {r.name}
+                </th>
+                {periods.map((p) => {
+                  const taken = takenBy(r.id, p);
+                  const on = chosen(r.id, p);
+                  if (loading)
+                    return (
+                      <td key={p.no}>
+                        <div className="h-9 animate-pulse rounded-md bg-slate-200/70" />
+                      </td>
+                    );
+                  if (taken.length) {
+                    const b = taken[0];
+                    const tip = taken.map((x) => `${x.startTime}~${x.endTime} ${x.who}${x.what ? ` · ${x.what}` : ""}`).join("\n");
+                    return (
+                      <td key={p.no}>
+                        <div
+                          title={tip}
+                          aria-label={`${r.name} ${p.no}교시: 찬 칸, ${b.who}`}
+                          className={`flex h-9 flex-col justify-center overflow-hidden rounded-md px-1 text-center leading-tight ${
+                            on ? "bg-rose-600 text-white" : b.mine ? "bg-blue-100 text-blue-900" : "bg-rose-100 text-rose-900"
+                          }`}
+                        >
+                          <span className="truncate text-[11px] font-bold">{b.mine ? "내 예약" : b.who}</span>
+                          <span className="truncate text-[10px] opacity-75">{KIND_LABEL[b.kind]}</span>
+                        </div>
+                      </td>
+                    );
+                  }
+                  return (
+                    <td key={p.no}>
+                      <button
+                        type="button"
+                        onClick={() => pick(r.id, p)}
+                        aria-pressed={on}
+                        aria-label={`${r.name} ${p.no}교시: 빈 칸, 눌러서 고르기`}
+                        className={`h-9 w-full rounded-md text-[11px] font-bold ring-1 ${
+                          on ? "bg-blue-700 text-white ring-blue-700" : "bg-white text-emerald-700 ring-slate-200 hover:bg-emerald-50 hover:ring-emerald-300"
+                        }`}
+                      >
+                        {on ? "✓" : "빈 칸"}
+                      </button>
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-xs text-slate-500">
+        빨간 칸은 이미 찬 시간이에요 (칸에 손을 올리면 자세히 보여요). <b className="text-emerald-700">빈 칸</b>을 누르면 그 특별실·교시로 아래 칸이 채워지고, 같은 줄의 다른 빈 칸을 누르면 이어서 늘어나요.
+      </p>
+    </div>
+  );
+}
+
 /** 교시로 고르기 (초중등 모드면 초등/중등 시정 바꿔 보기) */
 export interface FormPeriodPick {
   elem: Period[];
@@ -330,6 +457,20 @@ export function ReservationForm({
   const [roomId, setRoomId] = useState(v.roomId);
   const [time, setTime] = useState({ start: v.startTime, end: v.endTime });
   const [until, setUntil] = useState(v.repeatUntil || termEnd || "");
+  const roomRef = useRef<HTMLSelectElement>(null);
+  // 한눈에 보기에서 칸을 누르면 교시 칸도 다시 그린다
+  const [picks, setPicks] = useState(0);
+  const both = Boolean(periodPick && periodPick.mid.length > 0);
+  const [boardLevel, setBoardLevel] = useState<Level>(periodPick?.level ?? "elem");
+  const boardPeriods = periodPick ? (boardLevel === "mid" && both ? periodPick.mid : periodPick.elem) : [];
+  const pickFromBoard = (id: number, start: string, end: string) => {
+    setRoomId(String(id));
+    setTime({ start, end });
+    if (roomRef.current) roomRef.current.value = String(id);
+    if (startRef.current) startRef.current.value = start;
+    if (endRef.current) endRef.current.value = end;
+    setPicks((n) => n + 1);
+  };
   const dates = useMemo(
     () => (defaults.id ? repeatDates(date, "1", "") : repeatDates(date, repeat, repeat === "term" ? (termEnd ?? "") : until)),
     [defaults.id, date, repeat, until, termEnd],
@@ -372,6 +513,7 @@ export function ReservationForm({
 
       <Field label="특별실" htmlFor="roomId" error={e.roomId}>
         <select
+          ref={roomRef}
           id="roomId"
           name="roomId"
           defaultValue={v.roomId}
@@ -416,15 +558,47 @@ export function ReservationForm({
         </p>
       ))}
 
+      {date && (
+        <DayBoard
+          date={date}
+          rooms={rooms}
+          periods={boardPeriods}
+          slots={busy.slots}
+          loading={busy.loading}
+          roomId={room}
+          start={time.start}
+          end={time.end}
+          onPick={pickFromBoard}
+          levelSwitch={
+            both ? (
+              <div className="grid grid-cols-2 gap-0.5 rounded-lg bg-slate-100 p-0.5 text-xs font-bold" role="radiogroup" aria-label="한눈에 보기 시정">
+                {(["elem", "mid"] as const).map((lv) => (
+                  <button
+                    key={lv}
+                    type="button"
+                    role="radio"
+                    aria-checked={lv === boardLevel}
+                    onClick={() => setBoardLevel(lv)}
+                    className={`rounded-md px-2.5 py-1 ${lv === boardLevel ? (lv === "mid" ? "bg-indigo-700 text-white" : "bg-white text-slate-900 shadow-sm") : "text-slate-500"}`}
+                  >
+                    {LEVEL_LABEL[lv]}
+                  </button>
+                ))}
+              </div>
+            ) : undefined
+          }
+        />
+      )}
+
       {room > 0 && date && <BusyList date={date} roomName={rooms.find((r) => r.id === room)?.name ?? "특별실"} slots={dayRoom} loading={busy.loading} failed={busy.failed} start={time.start} end={time.end} />}
 
       {periodPick && (
         <PeriodChips
-          key={key}
-          pick={periodPick}
+          key={`${key}-${picks}`}
+          pick={picks ? { ...periodPick, level: boardLevel } : periodPick}
           start={startRef}
           end={endRef}
-          initial={{ start: v.startTime, end: v.endTime }}
+          initial={picks ? time : { start: v.startTime, end: v.endTime }}
           busy={dayRoom}
           onPick={(start, end) => setTime({ start, end })}
         />
