@@ -334,6 +334,16 @@ export default async function AdminPage() {
         <p className="text-sm text-slate-600">
           방과후 과목을 넣으면 홈·&lsquo;지금 전담 수업&rsquo;·시간표에 시간 대신 <b>과목 이름, 대상, 장소</b>가 보여요. 특별실을 고르면 매주 그 시간이 자동으로 예약돼요.
         </p>
+        <Link
+          href="/admin/after-import"
+          className="flex items-center justify-between gap-2 rounded-xl bg-orange-50 px-3 py-2.5 text-sm ring-1 ring-orange-200 hover:bg-orange-100"
+        >
+          <span>
+            <b className="text-orange-900">📄 양식으로 한꺼번에 넣기</b>
+            <span className="block text-xs text-orange-800">엑셀 양식을 내려받아 채운 뒤 올리면 과목이 한 번에 들어가요.</span>
+          </span>
+          <span className="font-bold text-orange-900">→</span>
+        </Link>
         {subjects.length === 0 ? (
           <p className="rounded-xl bg-orange-50 p-3 text-sm text-orange-900 ring-1 ring-orange-200">아직 넣은 방과후 과목이 없어요. 아래에서 넣어 주세요.</p>
         ) : (

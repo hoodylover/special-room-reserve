@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 /** 다른 AI 채팅(Claude, ChatGPT 등)에 붙여넣을 안내 문구. 캡처 화면 + 빈 양식과 함께 쓴다. */
-export function AiPrompt({ prompt }: { prompt: string }) {
+export function AiPrompt({ prompt, source = "시간표 캡처 화면" }: { prompt: string; source?: string }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
@@ -23,7 +23,7 @@ export function AiPrompt({ prompt }: { prompt: string }) {
       <div className="mt-3 space-y-3 text-sm">
         <ol className="list-decimal space-y-1 pl-5 text-slate-700">
           <li>위에서 <b>빈 양식 (CSV)</b>를 내려받아요.</li>
-          <li>쓰시는 AI 채팅(Claude, ChatGPT 등)을 열고, 시간표 캡처 화면과 빈 양식을 같이 올려요.</li>
+          <li>쓰시는 AI 채팅(Claude, ChatGPT 등)을 열고, {source}과 빈 양식을 같이 올려요.</li>
           <li>아래 <b>문구 복사</b>를 눌러 붙여넣고 보내요.</li>
           <li>AI가 준 CSV 파일을 아래 <b>2. 파일 올리기</b>에 올려요. 글로만 보여 주면 &lsquo;CSV 내용 붙여넣기&rsquo;에 그대로 붙여넣어요.</li>
           <li>미리 보기에서 칸 수와 &lsquo;넣지 못하는 줄&rsquo;을 꼭 확인한 뒤 넣어요. AI는 가끔 잘못 읽어요.</li>

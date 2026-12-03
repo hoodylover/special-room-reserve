@@ -40,7 +40,7 @@ export interface RawFile {
 const DAY_NAMES = ["월", "화", "수", "목", "금"];
 export const DAY_LABEL = ["", ...DAY_NAMES];
 
-const clean = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim();
+export const clean = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim();
 
 // ───────────── 읽기 ─────────────
 
@@ -96,7 +96,7 @@ function rowsFromTable(table: string[][]): RawRow[] {
 }
 
 /** 아주 단순한 CSV 읽기 (따옴표 지원) */
-function parseCsv(text: string): string[][] {
+export function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = "";
@@ -128,7 +128,7 @@ function parseCsv(text: string): string[][] {
   return rows;
 }
 
-function sheetTable(ws: ExcelJS.Worksheet): string[][] {
+export function sheetTable(ws: ExcelJS.Worksheet): string[][] {
   const out: string[][] = [];
   ws.eachRow({ includeEmpty: true }, (row, n) => {
     const cells: string[] = [];
